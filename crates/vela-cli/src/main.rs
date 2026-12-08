@@ -472,7 +472,10 @@ fn build_web(args: &[String]) -> ExitCode {
     // Compile (resolving `use`) on the host, ship the bytecode. Allow the
     // reactive host natives (frame/mouse/recall/remember) — the web runtime
     // registers them, so a scene program can animate and react in the browser.
-    let program = match compile_file(path, &["frame", "mouse", "recall", "remember", "keys"]) {
+    let program = match compile_file(
+        path,
+        &["frame", "mouse", "recall", "remember", "keys", "scroll"],
+    ) {
         Ok(p) => p,
         Err(code) => return code,
     };
@@ -711,6 +714,7 @@ export async function startVela({ wasmUrl, vlbUrl, canvas, onPrint = console.log
   let frame = 0;
   const mouse = { x: 0, y: 0, down: 0 };
   const keyq = []; // queued key codes: codepoint, or -8 backspace / -13 enter
+  let scrollDy = 0; // accumulated wheel delta (px) since scroll() last drained it
   let lastCmds = null; // the JSON from the most recent vela_host_render
 
   const imports = {
@@ -722,8 +726,13 @@ export async function startVela({ wasmUrl, vlbUrl, canvas, onPrint = console.log
       vela_host_mouse_y: () => BigInt(mouse.y),
       vela_host_mouse_down: () => BigInt(mouse.down),
       vela_host_key_next: () => BigInt(keyq.length ? keyq.shift() : 0),
+      vela_host_scroll_dy: () => { const d = Math.round(scrollDy); scrollDy = 0; return BigInt(d); },
     },
   };
+
+  // Wheel → accumulated scroll delta the scroll() native drains each frame.
+  // preventDefault so the wheel drives the Vela scene, not the page.
+  canvas.addEventListener("wheel", (e) => { scrollDy += e.deltaY; e.preventDefault(); }, { passive: false });
 
   // Keyboard → the queue the keys() native drains. Printable chars go as their
   // codepoint; Backspace/Enter as sentinels. Keydowns are captured on the window.

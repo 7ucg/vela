@@ -1,0 +1,46 @@
+// scroll.vl — a scrollable viewport and a list view for Velora, in pure Vela.
+//
+// Built on two engine features already present: "clip" (confine a box's children
+// to its bounds) and "offset" (translate a subtree without affecting siblings).
+// Scrolling is just: clip the viewport, and offset the content up by a stored
+// scroll position that the wheel drives. The host supplies scroll() — the web
+// loader sums wheel deltaY and hands it over each frame (desktop/Android can
+// back it with touch/drag).
+
+use uitheme
+
+// Advance the scroll offset for `id` by this frame's wheel delta, clamped to
+// [0, content_h - view_h], and return it (px from the top).
+// shortcut: scroll is global — every scrollable sees the same wheel delta, so
+// with several on screen they all move. Gate on hover (ui_hit) when that matters.
+fn scroll_offset(id, content_h, view_h) {
+  let max = content_h - view_h
+  let cap = if max > 0 { max } else { 0 }
+  let cur = recall(id, 0)
+  let next = cur + scroll()["dy"]
+  let c = clamp(next, 0, cap)
+  remember(id, c)
+  c
+}
+
+// A fixed w×h scrollable viewport showing `content` (which is `content_h` tall).
+// Clips to the box and translates the content up by the current scroll offset.
+fn scrollable(id, content, content_h, w, h) {
+  let off = scroll_offset(id, content_h, h)
+  {
+    "type": "col", "w": w, "h": h, "clip": true, "radius": token("radius"),
+    "color": color_token("field"),
+    "children": [
+      { "type": "col", "offset": [0, 0 - off], "children": [ content ] }
+    ]
+  }
+}
+
+// A scrollable list of `items` (each `item_h` tall, `gap` between them) in a
+// w×h viewport. Computes the content height so scrolling clamps to the last item.
+fn list_view(id, items, item_h, gap, w, h) {
+  let n = len(items)
+  let content_h = if n > 0 { n * item_h + (n - 1) * gap } else { 0 }
+  let inner = { "type": "col", "gap": gap, "children": items }
+  scrollable(id, inner, content_h, w, h)
+}

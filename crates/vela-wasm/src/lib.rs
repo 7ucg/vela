@@ -32,6 +32,10 @@ extern "C" {
     /// Drain one queued key for `keys()`: a Unicode codepoint (> 0), or a
     /// special key (-8 backspace, -13 enter), or 0 when the queue is empty.
     fn vela_host_key_next() -> i64;
+    /// Drain accumulated wheel/scroll delta (CSS px) since the last call for
+    /// `scroll()`; positive is a downward scroll. The JS loader sums wheel
+    /// events and returns the total, resetting to 0.
+    fn vela_host_scroll_dy() -> i64;
     /// Sink for a rendered scene: the draw commands as a JSON array. The JS
     /// loader paints them onto a canvas (vs `vela_host_print`, which is text).
     fn vela_host_render(ptr: *const u8, len: usize);
@@ -216,6 +220,13 @@ fn register_reactive(vm: &mut Vm) {
                 (Value::str("back"), Value::Int(back)),
                 (Value::str("enter"), Value::Bool(enter)),
             ]))
+        }),
+    );
+    vm.register(
+        "scroll",
+        Box::new(|_: &[Value]| {
+            let dy = unsafe { vela_host_scroll_dy() };
+            Ok(Value::map(vec![(Value::str("dy"), Value::Int(dy))]))
         }),
     );
     vm.register(

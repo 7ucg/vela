@@ -1,0 +1,37 @@
+// A scrollable list demo: 16 rows in a 360px viewport, scrolled with the wheel.
+// Built on scroll.vl (clip + offset + the scroll() host native).
+//   vela build --target web examples/scroll_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use scroll
+
+fn row(i) {
+  {
+    "type": "col", "w": 520, "h": 56, "pad": 16, "radius": 10,
+    "color": color_token("surface"),
+    "children": [
+      { "type": "text", "color": color_token("text"),
+        "content": join(["Item ", to_str(i)], ""), "w": 480, "h": 24 }
+    ]
+  }
+}
+
+fn main() {
+  set_theme(dark_theme())
+
+  let items = []
+  let i = 1
+  while i <= 16 {
+    push(items, row(i))
+    i = i + 1
+  }
+
+  {
+    "type": "col", "pad": 28, "gap": 18, "color": color_token("bg"),
+    "children": [
+      { "type": "text", "color": color_token("text"),
+        "content": "Scrollable list — wheel to scroll", "w": 600, "h": 32 },
+      list_view("list", items, 56, 12, 560, 360)
+    ]
+  }
+}
