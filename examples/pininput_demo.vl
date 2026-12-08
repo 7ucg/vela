@@ -1,0 +1,29 @@
+// A PIN-input demo: a 4-box code field; click it and type digits. Built on
+// pininput.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/pininput_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use pininput
+
+fn main() {
+  set_theme(dark_theme())
+
+  let n = 4
+  let done = pin_complete("code", n)
+  let status = if done { join(["code: ", pin_value("code")], "") } else { "enter 4 digits" }
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 28, "color": color_token("bg"), "w": 460, "h": 300,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Verify", "w": 360, "h": 44 },
+      pin_input("code", n, 64),
+      { "type": "text",
+        "color": if done { hex_color(token("accent")) } else { color_token("text") },
+        "content": status, "w": 360, "h": 28 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

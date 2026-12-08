@@ -1,0 +1,58 @@
+// pininput.vl — a PIN / one-time-code input (Flutter's Pinput), in pure Vela. A
+// row of `n` boxes filled left-to-right as you type; the next empty box is
+// highlighted while focused, and backspace deletes the last digit.
+//
+// Built on widgets.vl's text capture (keys) + focus. The whole row is one
+// focusable target carrying id `id`; the entered string is stored under `id` as
+// a char list. Call per frame; read with pin_value(id) / pin_complete(id, n).
+
+use uitheme
+use widgets
+
+fn pin_value(id) { join(recall(id, []), "") }
+fn pin_complete(id, n) { len(recall(id, [])) >= n }
+
+// An `n`-box PIN field `id`, each box `bw` wide. Click it to focus, then type.
+fn pin_input(id, n, bw) {
+  let on = focused(id)
+  if on {
+    let chars = recall(id, [])
+    let k = keys()
+    let cs = k["chars"]
+    let i = 0
+    while i < len(cs) {
+      if len(chars) < n { push(chars, cs[i]) } // ignore extra keys past n
+      i = i + 1
+    }
+    let b = k["back"]
+    let j = 0
+    while j < b {
+      if len(chars) > 0 { chars = slice(chars, 0, len(chars) - 1) }
+      j = j + 1
+    }
+    remember(id, chars)
+  }
+
+  let val = recall(id, [])
+  let filled = len(val)
+
+  let boxes = []
+  let b = 0
+  while b < n {
+    let has_ch = b < filled
+    let active = on && b == filled // the next box to fill
+    let acc = hex_color(token("accent"))
+    let bd = if active { [2, acc[0], acc[1], acc[2], 255] } else { token("border") }
+    let bg = if has_ch { token("field_hi") } else { token("field") }
+    let ch = if has_ch { val[b] } else { "" }
+    push(boxes, {
+      "type": "row", "w": bw, "h": bw, "radius": 10, "main": "center", "cross": "center",
+      "color": hex_color(bg), "border": bd,
+      "children": [ { "type": "text", "color": color_token("text"), "content": ch, "w": bw - 10, "h": 28 } ]
+    })
+    b = b + 1
+  }
+
+  // outer carries the id so a click focuses the whole field
+  { "type": "row", "id": id, "gap": 10, "children": boxes }
+}
