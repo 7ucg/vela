@@ -1,0 +1,39 @@
+// gauge.vl — a radial tick gauge / meter (a determinate circular indicator), in
+// pure Vela. Ticks sweep 270° around a centre; those up to `value` (0‥1) light
+// in the accent colour, the rest stay dim. A percentage sits in the middle.
+// Pure render — no state. Uses the engine's rotation transform to place ticks.
+//
+// Each tick is a full D×D stack rotated about its centre, with a short bar
+// pinned to the top edge — so rotating the stack sweeps the bar around the hub.
+
+use uitheme
+
+fn gauge_tick(d, angle, on) {
+  let col = if on { token("accent") } else { token("line") }
+  { "type": "stack", "w": d, "h": d, "rotation": angle,
+    "children": [
+      { "type": "col", "w": d, "h": d, "main": "start", "cross": "center",
+        "children": [ { "type": "row", "w": 6, "h": 20, "radius": 3, "color": hex_color(col) } ] }
+    ] }
+}
+
+// A gauge `d` wide/tall showing `value` (clamped 0‥1) with `n` ticks over 270°.
+fn gauge(value, d, n) {
+  let v = clamp(value, 0.0, 1.0)
+  let start = 0.0 - 2.356  // -135°
+  let span = 4.712         // 270°
+  let ticks = []
+  let i = 0
+  while i < n {
+    let frac = to_float(i) / to_float(n - 1)
+    let on = frac <= v
+    push(ticks, gauge_tick(d, start + frac * span, on))
+    i = i + 1
+  }
+  let pct = to_int(round(v * 100.0))
+  push(ticks, {
+    "type": "stack", "w": d, "h": d, "main": "center", "cross": "center",
+    "children": [ { "type": "text", "color": color_token("text"), "content": join([to_str(pct), "%"], ""), "w": 90, "h": 40 } ]
+  })
+  { "type": "stack", "w": d, "h": d, "children": ticks }
+}

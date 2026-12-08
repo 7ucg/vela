@@ -1,0 +1,27 @@
+// A gauge demo: a radial meter whose needle-ticks fill to an animated value and
+// loop. Built on gauge.vl + uitheme.vl.
+//   vela build --target web examples/gauge_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use gauge
+
+fn main() {
+  set_theme(dark_theme())
+
+  // ramp 0‥1 over 150 frames, then back down, then repeat (ping-pong)
+  let f = frame()
+  let phase = f - (f / 300) * 300
+  let v = if phase < 150 { to_float(phase) / 150.0 } else { to_float(300 - phase) / 150.0 }
+
+  let d = 230
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 20, "color": color_token("bg"), "w": 320, "h": 360,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "CPU", "w": 240, "h": 36 },
+      gauge(v, d, 25)
+    ]
+  }
+  scene
+}
