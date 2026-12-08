@@ -1167,6 +1167,11 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
             // "main"/"cross": "start" | "center" | "end" alignment (default start)
             let main = to_align(map_field(v, "main").as_ref(), "main")?;
             let cross = to_align(map_field(v, "cross").as_ref(), "cross")?;
+            // "flex": weight for a flexible child (0 = inflexible, default)
+            let flex = map_field(v, "flex")
+                .map(|x| as_f32(&x))
+                .transpose()?
+                .unwrap_or(0.0);
             // "w"/"h": pin a box size (otherwise measured from children)
             let w = map_field(v, "w").map(|x| as_f32(&x)).transpose()?;
             let h = map_field(v, "h").map(|x| as_f32(&x)).transpose()?;
@@ -1194,6 +1199,7 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
                     scale,
                     main,
                     cross,
+                    flex,
                 },
                 children,
             ))

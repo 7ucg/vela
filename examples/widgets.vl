@@ -90,6 +90,17 @@ fn center(child, w, h) {
   }
 }
 
+// Wrap `child` as a flexible cell with the given `weight` (Flutter's Expanded /
+// Flexible). Put several in a row/col and they split the free main-axis space in
+// proportion to their weights. The engine forces this cell's main-axis size;
+// `child` lays out inside it (centered here).
+fn expand(child, weight) {
+  {
+    "type": "col", "flex": weight, "main": "center", "cross": "center",
+    "children": [ child ]
+  }
+}
+
 // A text field. Stores its value as a char LIST under `id` (strings have no
 // slice in Vela, lists do). When focused, it drains keys() each frame: typed
 // chars are appended (push mutates in place — do not reassign its result), and

@@ -56,6 +56,12 @@ pub struct Style {
     /// Alignment of each child across the cross axis within the box's cross
     /// extent (its measured or pinned cross size). Flutter's CrossAxisAlignment.
     pub cross: Align,
+    /// Flex weight: when `> 0`, this box is a flexible child that splits its
+    /// parent's leftover main-axis space in proportion to its weight (the other
+    /// weighted siblings get the rest), overriding its intrinsic main size.
+    /// `0` (default) means inflexible — it keeps its measured size. Flutter's
+    /// Expanded/Flexible. Only meaningful for a child of a pinned-size box.
+    pub flex: f32,
 }
 
 impl Default for Style {
@@ -73,6 +79,7 @@ impl Default for Style {
             scale: 1.0,
             main: Align::Start,
             cross: Align::Start,
+            flex: 0.0,
         }
     }
 }
@@ -213,7 +220,113 @@ pub fn measure(node: &Node) -> Size {
 /// Lay out `root` with its top-left at (x, y) and emit draw commands.
 pub fn layout_at(root: &Node, x: f32, y: f32) -> Vec<DrawCmd> {
     let mut out = Vec::new();
-    place(root, x, y, &mut out);
+    place(root, x, y, None, None, &mut out);
+    out
+}
+
+/// Flex weight of a node (0 for non-Box leaves, which are never flexible).
+fn node_flex(n: &Node) -> f32 {
+    match n {
+        Node::Box { style, .. } => style.flex.max(0.0),
+        _ => 0.0,
+    }
+}
+
+/// Where one child lands relative to its parent box's (post-offset) top-left,
+/// plus any forced size for a flex child. The single source of layout truth:
+/// both `place` (paint) and `hit` (pointer routing) consume this, so alignment
+/// and flex are applied identically to pixels and to hit rects.
+struct ChildPlace {
+    dx: f32,
+    dy: f32,
+    fw: Option<f32>,
+    fh: Option<f32>,
+}
+
+/// Lay out `children` inside a box of the given `size` (its final, possibly
+/// pinned/forced size): apply padding, flex distribution along the main axis,
+/// main-axis alignment of the slack, and cross-axis alignment of each child.
+fn child_places(dir: Dir, style: &Style, children: &[Node], size: Size) -> Vec<ChildPlace> {
+    let inner_w = size.w - style.pad * 2.0;
+    let inner_h = size.h - style.pad * 2.0;
+    let child_sizes: Vec<Size> = children.iter().map(measure).collect();
+    let gaps = if children.is_empty() {
+        0.0
+    } else {
+        style.gap * (children.len() - 1) as f32
+    };
+    let avail_main = match dir {
+        Dir::Row => inner_w,
+        Dir::Col => inner_h,
+    };
+    let intrinsic_main = |cs: &Size| match dir {
+        Dir::Row => cs.w,
+        Dir::Col => cs.h,
+    };
+    // flex: weighted children split the main space left after the inflexible
+    // children and gaps, in proportion to their weight.
+    let total_flex: f32 = children.iter().map(node_flex).sum();
+    let nonflex_main: f32 = children
+        .iter()
+        .zip(&child_sizes)
+        .filter(|(c, _)| node_flex(c) == 0.0)
+        .map(|(_, cs)| intrinsic_main(cs))
+        .sum();
+    let flex_pool = if total_flex > 0.0 {
+        (avail_main - nonflex_main - gaps).max(0.0)
+    } else {
+        0.0
+    };
+    let eff_main: Vec<f32> = children
+        .iter()
+        .zip(&child_sizes)
+        .map(|(c, cs)| {
+            let f = node_flex(c);
+            if f > 0.0 {
+                flex_pool * f / total_flex
+            } else {
+                intrinsic_main(cs)
+            }
+        })
+        .collect();
+    // main-axis slack that alignment distributes (flex, when present, took it)
+    let content_main = eff_main.iter().sum::<f32>() + gaps;
+    let free = (avail_main - content_main).max(0.0);
+    let lead = match style.main {
+        Align::Start => 0.0,
+        Align::Center => free / 2.0,
+        Align::End => free,
+    };
+    let mut main_cursor = style.pad + lead;
+    let mut out = Vec::with_capacity(children.len());
+    for ((child, cs), &em) in children.iter().zip(&child_sizes).zip(&eff_main) {
+        let (child_cross, avail_cross) = match dir {
+            Dir::Row => (cs.h, inner_h),
+            Dir::Col => (cs.w, inner_w),
+        };
+        let cross = style.pad
+            + match style.cross {
+                Align::Start => 0.0,
+                Align::Center => (avail_cross - child_cross) / 2.0,
+                Align::End => avail_cross - child_cross,
+            };
+        let (dx, dy) = match dir {
+            Dir::Row => (main_cursor, cross),
+            Dir::Col => (cross, main_cursor),
+        };
+        // force only the flex child's main-axis size; cross and inflexible
+        // children keep their intrinsic size.
+        let (fw, fh) = if node_flex(child) > 0.0 {
+            match dir {
+                Dir::Row => (Some(em), None),
+                Dir::Col => (None, Some(em)),
+            }
+        } else {
+            (None, None)
+        };
+        out.push(ChildPlace { dx, dy, fw, fh });
+        main_cursor += em + style.gap;
+    }
     out
 }
 
@@ -222,7 +335,17 @@ pub fn layout(root: &Node) -> Vec<DrawCmd> {
     layout_at(root, 0.0, 0.0)
 }
 
-fn place(node: &Node, x: f32, y: f32, out: &mut Vec<DrawCmd>) {
+/// Place `node` with its top-left at `(x, y)`. `forced_w`/`forced_h` override
+/// the node's measured size on that axis (used by the parent to size a flex
+/// child); leaves ignore them. Most callers pass `None, None`.
+fn place(
+    node: &Node,
+    x: f32,
+    y: f32,
+    forced_w: Option<f32>,
+    forced_h: Option<f32>,
+    out: &mut Vec<DrawCmd>,
+) {
     match node {
         Node::Text { content, w, h } => out.push(DrawCmd::Text {
             x,
@@ -247,7 +370,14 @@ fn place(node: &Node, x: f32, y: f32, out: &mut Vec<DrawCmd>) {
             // because flow uses `measure`, which ignores offset.
             let (x, y) = (x + style.offset.0, y + style.offset.1);
             let start = out.len(); // commands from here on belong to this subtree
-            let size = measure(node);
+            let mut size = measure(node);
+            // a flex child is sized by its parent along one axis
+            if let Some(w) = forced_w {
+                size.w = w;
+            }
+            if let Some(h) = forced_h {
+                size.h = h;
+            }
             let rect = Rect {
                 x,
                 y,
@@ -278,53 +408,14 @@ fn place(node: &Node, x: f32, y: f32, out: &mut Vec<DrawCmd>) {
             if style.clip {
                 out.push(DrawCmd::PushClip { rect });
             }
-            // Lay out children inside the padding box. `main` distributes any
-            // slack along the stacking axis; `cross` aligns each child across
-            // the other axis. With main=cross=Start this packs from the
-            // top-left corner exactly as before (lead=0, cross offset=0).
-            let inner_w = size.w - style.pad * 2.0;
-            let inner_h = size.h - style.pad * 2.0;
-            let child_sizes: Vec<Size> = children.iter().map(measure).collect();
-            let gaps = if children.is_empty() {
-                0.0
-            } else {
-                style.gap * (children.len() - 1) as f32
-            };
-            let content_main = match dir {
-                Dir::Row => child_sizes.iter().map(|s| s.w).sum::<f32>() + gaps,
-                Dir::Col => child_sizes.iter().map(|s| s.h).sum::<f32>() + gaps,
-            };
-            let avail_main = match dir {
-                Dir::Row => inner_w,
-                Dir::Col => inner_h,
-            };
-            let free = (avail_main - content_main).max(0.0);
-            let lead = match style.main {
-                Align::Start => 0.0,
-                Align::Center => free / 2.0,
-                Align::End => free,
-            };
-            let mut main_cursor = style.pad + lead;
-            for (child, cs) in children.iter().zip(&child_sizes) {
-                let (child_cross, avail_cross) = match dir {
-                    Dir::Row => (cs.h, inner_h),
-                    Dir::Col => (cs.w, inner_w),
-                };
-                let cross = style.pad
-                    + match style.cross {
-                        Align::Start => 0.0,
-                        Align::Center => (avail_cross - child_cross) / 2.0,
-                        Align::End => avail_cross - child_cross,
-                    };
-                let (px, py) = match dir {
-                    Dir::Row => (x + main_cursor, y + cross),
-                    Dir::Col => (x + cross, y + main_cursor),
-                };
-                place(child, px, py, out);
-                main_cursor += match dir {
-                    Dir::Row => cs.w,
-                    Dir::Col => cs.h,
-                } + style.gap;
+            // Lay out children via the shared layout pass (padding, flex, and
+            // main/cross alignment). With main=cross=Start and no flex this
+            // packs from the top-left exactly as before.
+            for (child, p) in children
+                .iter()
+                .zip(child_places(*dir, style, children, size))
+            {
+                place(child, x + p.dx, y + p.dy, p.fw, p.fh, out);
             }
             if style.clip {
                 out.push(DrawCmd::PopClip);
@@ -390,10 +481,28 @@ fn scale_cmds(cmds: &mut [DrawCmd], s: f32, ox: f32, oy: f32) {
 /// itself. This is the basis for routing pointer events to widgets; it uses the
 /// same placement as `place`, and the same half-open rects as `fill_rect`.
 pub fn hit_test(root: &Node, px: f32, py: f32) -> Option<Vec<usize>> {
-    hit(root, 0.0, 0.0, px, py)
+    hit(root, 0.0, 0.0, None, None, px, py)
 }
 
-fn hit(node: &Node, x: f32, y: f32, px: f32, py: f32) -> Option<Vec<usize>> {
+fn hit(
+    node: &Node,
+    x: f32,
+    y: f32,
+    forced_w: Option<f32>,
+    forced_h: Option<f32>,
+    px: f32,
+    py: f32,
+) -> Option<Vec<usize>> {
+    let sized = |n: &Node| {
+        let mut s = measure(n);
+        if let Some(w) = forced_w {
+            s.w = w;
+        }
+        if let Some(h) = forced_h {
+            s.h = h;
+        }
+        s
+    };
     let Node::Box {
         dir,
         style,
@@ -401,34 +510,32 @@ fn hit(node: &Node, x: f32, y: f32, px: f32, py: f32) -> Option<Vec<usize>> {
     } = node
     else {
         // leaf: a plain unscaled box test in the caller's space.
-        let size = measure(node);
+        let size = sized(node);
         if px < x || py < y || px >= x + size.w || py >= y + size.h {
             return None;
         }
         return Some(vec![]);
     };
     // mirror place(): offset shifts this box and its subtree; scale grows it
-    // about its top-left.
+    // about its top-left; a forced size (flex) overrides the measured one.
     let (x, y) = (x + style.offset.0, y + style.offset.1);
     let s = if style.scale > 0.0 { style.scale } else { 1.0 };
-    let size = measure(node);
+    let size = sized(node);
     if px < x || py < y || px >= x + size.w * s || py >= y + size.h * s {
         return None;
     }
     // map the point back into this box's unscaled child space
     let (lpx, lpy) = (x + (px - x) / s, y + (py - y) / s);
-    let mut cx = x + style.pad;
-    let mut cy = y + style.pad;
-    for (i, child) in children.iter().enumerate() {
-        if let Some(mut path) = hit(child, cx, cy, lpx, lpy) {
+    // same placement as place(), so clicks land where pixels do
+    for (i, (child, p)) in children
+        .iter()
+        .zip(child_places(*dir, style, children, size))
+        .enumerate()
+    {
+        if let Some(mut path) = hit(child, x + p.dx, y + p.dy, p.fw, p.fh, lpx, lpy) {
             let mut full = vec![i];
             full.append(&mut path);
             return Some(full);
-        }
-        let cs = measure(child);
-        match dir {
-            Dir::Row => cx += cs.w + style.gap,
-            Dir::Col => cy += cs.h + style.gap,
         }
     }
     Some(vec![]) // inside this node, no child hit
@@ -1474,6 +1581,91 @@ mod tests {
         );
         // end pins to the far edge on each axis
         assert_eq!(child_xy(&layout(&mk(Align::End, Align::End))), (80.0, 90.0));
+    }
+
+    #[test]
+    fn flex_children_split_main_space_after_inflexible() {
+        let gray = [9, 9, 9, 255];
+        let red = [255, 0, 0, 255];
+        let blue = [0, 0, 255, 255];
+        let fixed = |c, w| {
+            Node::boxed(
+                Dir::Col,
+                Style {
+                    w: Some(w),
+                    h: Some(10.0),
+                    color: Some(c),
+                    ..Default::default()
+                },
+                vec![],
+            )
+        };
+        let flexed = |c, f| {
+            Node::boxed(
+                Dir::Col,
+                Style {
+                    h: Some(10.0),
+                    color: Some(c),
+                    flex: f,
+                    ..Default::default()
+                },
+                vec![],
+            )
+        };
+        // Row 100 wide: a fixed 40-wide child, then flex 1 and flex 3 split the
+        // remaining 60 → 15 and 45.
+        let row = Node::boxed(
+            Dir::Row,
+            Style {
+                w: Some(100.0),
+                h: Some(10.0),
+                ..Default::default()
+            },
+            vec![fixed(gray, 40.0), flexed(red, 1.0), flexed(blue, 3.0)],
+        );
+        let fills: Vec<Rect> = layout(&row)
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::Fill { rect, .. } => Some(*rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            fills[0],
+            rect(0.0, 0.0, 40.0, 10.0),
+            "fixed keeps its width"
+        );
+        assert_eq!(fills[1], rect(40.0, 0.0, 15.0, 10.0), "flex 1 → 1/4 of 60");
+        assert_eq!(fills[2], rect(55.0, 0.0, 45.0, 10.0), "flex 3 → 3/4 of 60");
+    }
+
+    #[test]
+    fn hit_test_follows_center_alignment() {
+        // a 100x100 Col centering its one 20x10 child → child spans [40,60)x[45,55).
+        let child = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(20.0),
+                h: Some(10.0),
+                color: Some([1, 2, 3, 255]),
+                ..Default::default()
+            },
+            vec![],
+        );
+        let root = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(100.0),
+                h: Some(100.0),
+                main: Align::Center,
+                cross: Align::Center,
+                ..Default::default()
+            },
+            vec![child],
+        );
+        // click in the centered child routes to it; the old top-left spot does not
+        assert_eq!(hit_test(&root, 50.0, 50.0), Some(vec![0]));
+        assert_eq!(hit_test(&root, 5.0, 5.0), Some(vec![]));
     }
 
     #[test]
