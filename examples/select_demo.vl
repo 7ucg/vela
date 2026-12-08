@@ -1,0 +1,26 @@
+// A select/dropdown demo: pick a value from a list that expands in flow. Built
+// on select.vl (accordion dropdown) + widgets.vl + uitheme.vl.
+//   vela build --target web examples/select_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use select
+
+fn main() {
+  set_theme(dark_theme())
+
+  let fruits = ["Apple", "Banana", "Cherry", "Dragonfruit"]
+  let chosen = select_label("fruit", fruits)
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 24, "color": color_token("bg"), "w": 640, "h": 560,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Select", "w": 520, "h": 56 },
+      { "type": "text", "color": color_token("text"),
+        "content": join(["you picked: ", chosen], ""), "w": 520, "h": 32 },
+      select("fruit", fruits, 440)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

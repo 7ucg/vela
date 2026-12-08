@@ -1,0 +1,77 @@
+// select.vl — a dropdown / select (Flutter's DropdownButton), in pure Vela.
+//
+// Single choice from a list. Tapping the field expands the options in flow,
+// right below it (accordion style), so it needs no absolute positioning or
+// overlay — the page simply grows while it is open. Tapping an option selects
+// it and collapses. The selection lives in the host store under `id` (an index
+// into `options`); the open/closed flag under "<id>.open".
+//
+// Built on widgets.vl's hit-routing: the field carries id `id`, each option
+// carries id "<id>:<index>", and ui_tick resolves a click to the deepest. Read
+// the chosen value with select_value(id) / select_label(id, options).
+//
+// Call select() every frame. It reads last frame's click and updates both the
+// selection and the open flag before building the node, so the field and the
+// list agree within the frame.
+
+use uitheme
+
+// One option row: the label, highlighted (accent text) when it is the current
+// selection and on a hover/field color otherwise.
+fn option_cell(id, label, i, sel, w) {
+  let on = i == sel
+  let bg = if on { token("field_hi") } else { token("field") }
+  let tc = if on { color_token("accent") } else { color_token("text") }
+  {
+    "type": "col", "id": join([id, ":", to_str(i)], ""), "w": w, "h": 56,
+    "pad": 16, "radius": 10, "color": hex_color(bg),
+    "children": [ { "type": "text", "color": tc, "content": label, "w": w - 32, "h": 24 } ]
+  }
+}
+
+// A dropdown `w` wide over `options` (a list of strings). Tapping toggles the
+// list; tapping an option selects it and closes. Returns a col holding the field
+// and, while open, the option rows beneath it.
+fn select(id, options, w) {
+  let hit = recall("ui_click", "")
+  let ok = join([id, ".open"], "")
+  // field tap toggles open; an option tap selects it and closes
+  if hit == id { remember(ok, !recall(ok, false)) }
+  let i = 0
+  while i < len(options) {
+    if hit == join([id, ":", to_str(i)], "") {
+      remember(id, i)
+      remember(ok, false)
+    }
+    i = i + 1
+  }
+  let sel = recall(id, 0)
+  let open = recall(ok, false)
+  let caret = if open { "  ^" } else { "  v" }
+  // the field: the selected label plus a caret, in an accent border when open
+  let acc = hex_color(token("accent"))
+  let bd = if open { [2, acc[0], acc[1], acc[2], 255] } else { token("border") }
+  let field = {
+    "type": "row", "id": id, "w": w, "h": 64, "pad": 16, "radius": 12,
+    "color": color_token("field"), "border": bd, "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"),
+        "content": join([options[sel], caret], ""), "w": w - 32, "h": 28 }
+    ]
+  }
+  let children = [field]
+  if open {
+    let j = 0
+    while j < len(options) {
+      push(children, option_cell(id, options[j], j, sel, w))
+      j = j + 1
+    }
+  }
+  { "type": "col", "w": w, "gap": 6, "children": children }
+}
+
+// The chosen option index for `id` (0 until a choice is made).
+fn select_value(id) { recall(id, 0) }
+
+// The chosen option's label.
+fn select_label(id, options) { options[recall(id, 0)] }
