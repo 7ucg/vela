@@ -1,0 +1,66 @@
+// switchtile.vl — switch & checkbox list tiles (Flutter's SwitchListTile /
+// CheckboxListTile), in pure Vela. A full-width row with a title (+ optional
+// subtitle) and a trailing switch or leading checkbox; tapping anywhere on the
+// row toggles it.
+//
+// Built on widgets.vl's hit-routing: the row carries id `id`, state stored under
+// `id` as a boolean. Wire taps in the program:
+//   if clicked(id) { remember(id, !recall(id, false)) }
+// Call per frame; read with tile_on(id).
+
+use uitheme
+
+fn tile_on(id) { recall(id, false) }
+
+// inline switch visual (no own id — the parent row is the hit target)
+fn sw_visual(on) {
+  let track = if on { token("accent") } else { token("field_hi") }
+  {
+    "type": "row", "w": 48, "h": 28, "radius": 14, "pad": 4, "cross": "center",
+    "main": if on { "end" } else { "start" }, "color": hex_color(track),
+    "children": [ { "type": "col", "w": 20, "h": 20, "radius": 10, "color": hex_color("#ffffff") } ]
+  }
+}
+
+// inline checkbox visual
+fn cb_visual(on) {
+  let c = if on { token("accent") } else { token("field") }
+  let mark = if on { "✓" } else { "" }
+  {
+    "type": "row", "w": 26, "h": 26, "radius": 7, "main": "center", "cross": "center",
+    "color": hex_color(c), "border": [2, 255, 255, 255, 50],
+    "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": mark, "w": 16, "h": 18 } ]
+  }
+}
+
+// A switch list tile `w` wide: title (+ subtitle, "" to omit) with a trailing switch.
+fn switch_tile(id, title, sub, w) {
+  let on = recall(id, false)
+  let bg = if hovering(id) { token("field_hi") } else { token("field") }
+  let mid_kids = [ { "type": "text", "color": color_token("text"), "content": title, "w": w - 110, "h": 24 } ]
+  if sub != "" {
+    push(mid_kids, { "type": "text", "color": hex_color(token("field_hi")), "content": sub, "w": w - 110, "h": 18 })
+  }
+  {
+    "type": "row", "id": id, "w": w, "h": 64, "pad": 16, "gap": 12, "radius": 12,
+    "cross": "center", "color": hex_color(bg),
+    "children": [
+      { "type": "col", "flex": 1, "gap": 2, "cross": "start", "children": mid_kids },
+      sw_visual(on)
+    ]
+  }
+}
+
+// A checkbox list tile `w` wide: a leading checkbox before the title.
+fn check_tile(id, title, w) {
+  let on = recall(id, false)
+  let bg = if hovering(id) { token("field_hi") } else { token("field") }
+  {
+    "type": "row", "id": id, "w": w, "h": 56, "pad": 16, "gap": 14, "radius": 12,
+    "cross": "center", "color": hex_color(bg),
+    "children": [
+      cb_visual(on),
+      { "type": "text", "color": color_token("text"), "content": title, "w": w - 72, "h": 24 }
+    ]
+  }
+}

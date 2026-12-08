@@ -1,0 +1,33 @@
+// A list-tile controls demo: switch tiles and a checkbox tile; tap a row to
+// toggle. Built on switchtile.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/switchtile_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use switchtile
+
+fn main() {
+  set_theme(dark_theme())
+
+  let ids = ["wifi", "bt", "notify", "terms"]
+  let n = len(ids)
+  let i = 0
+  while i < n {
+    if clicked(ids[i]) { remember(ids[i], !recall(ids[i], false)) }
+    i = i + 1
+  }
+
+  let w = 420
+  let scene = {
+    "type": "col", "pad": 36, "gap": 12, "color": color_token("bg"), "w": 500, "h": 440,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Settings", "w": w, "h": 44 },
+      switch_tile("wifi", "Wi-Fi", "Home-5G", w),
+      switch_tile("bt", "Bluetooth", "", w),
+      switch_tile("notify", "Notifications", "Sounds and badges", w),
+      check_tile("terms", "I accept the terms", w)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
