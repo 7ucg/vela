@@ -1,0 +1,26 @@
+// loading.vl — an indeterminate progress bar (Flutter's LinearProgressIndicator
+// with no value), in pure Vela. A short accent segment sweeps across a track,
+// over and over, to signal work of unknown duration.
+//
+// Composes two engine features: "clip" (mask the segment at the track's edges)
+// and "offset" (slide it), driven by anim.vl's loop_t for the repeating sweep.
+// No engine support. For a known fraction use widgets.vl's progress() instead.
+
+use uitheme
+use anim
+
+// An indeterminate bar `w` wide and `h` tall. A segment one third of the width
+// sweeps left-to-right every `period` frames (~60/s), clipped to the track.
+fn loading_bar(w, h, period) {
+  let seg = w / 3
+  let t = loop_t(period)
+  let x = lerp(0 - seg, w, t) // from just off the left to just off the right
+  {
+    "type": "col", "w": w, "h": h, "radius": h / 2, "clip": true,
+    "color": color_token("field"),
+    "children": [
+      { "type": "col", "w": seg, "h": h, "radius": h / 2, "offset": [x, 0],
+        "color": color_token("accent") }
+    ]
+  }
+}
