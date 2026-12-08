@@ -1779,8 +1779,15 @@ mod tests {
         // `docs/language/07-stdlib.md` claims to list every native. Enforce it:
         // each NATIVE_NAMES entry must appear backtick-wrapped in the doc, so a
         // new native can't ship without a reference row. (Repo-relative read —
-        // a monorepo dev-time guard.)
-        let doc = include_str!("../../../docs/language/07-stdlib.md");
+        // a monorepo dev-time guard.) docs/ is gitignored, so skip the guard
+        // when the file is absent (a fresh clone still compiles and passes).
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/language/07-stdlib.md"
+        );
+        let Ok(doc) = std::fs::read_to_string(path) else {
+            return;
+        };
         let missing: Vec<&str> = NATIVE_NAMES
             .iter()
             .copied()
@@ -1798,7 +1805,13 @@ mod tests {
         // above can't see them. `docs/language/09-reactivity-and-tasks.md` is
         // their reference — each must appear backtick-wrapped there, so one
         // can't change in velavm without the doc following.
-        let doc = include_str!("../../../docs/language/09-reactivity-and-tasks.md");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/language/09-reactivity-and-tasks.md"
+        );
+        let Ok(doc) = std::fs::read_to_string(path) else {
+            return;
+        };
         let intrinsics = [
             "spawn", "wait", "signal", "read", "write", "effect", "computed", "filter", "fold",
         ];
