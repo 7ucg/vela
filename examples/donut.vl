@@ -1,0 +1,33 @@
+// donut.vl — a ring / donut progress indicator, in pure Vela. A full 360° ring
+// of segments; those up to `value` (0‥1) light in the accent colour, the rest
+// stay dim, with a percentage in the hub. Pure render — no state. Uses the
+// engine's rotation transform (see gauge.vl for the single-tick trick).
+
+use uitheme
+
+fn donut_seg(d, angle, on) {
+  let col = if on { token("accent") } else { token("line") }
+  { "type": "stack", "w": d, "h": d, "rotation": angle,
+    "children": [
+      { "type": "col", "w": d, "h": d, "main": "start", "cross": "center",
+        "children": [ { "type": "row", "w": 12, "h": 26, "radius": 4, "color": hex_color(col) } ] }
+    ] }
+}
+
+// A ring `d` wide/tall for `value` (0‥1) drawn from `n` segments over a full turn.
+fn donut(value, d, n) {
+  let v = clamp(value, 0.0, 1.0)
+  let segs = []
+  let i = 0
+  while i < n {
+    let frac = to_float(i) / to_float(n)
+    push(segs, donut_seg(d, frac * 6.283, frac <= v))
+    i = i + 1
+  }
+  let pct = to_int(round(v * 100.0))
+  push(segs, {
+    "type": "stack", "w": d, "h": d, "main": "center", "cross": "center",
+    "children": [ { "type": "text", "color": color_token("text"), "content": join([to_str(pct), "%"], ""), "w": 90, "h": 40 } ]
+  })
+  { "type": "stack", "w": d, "h": d, "children": segs }
+}

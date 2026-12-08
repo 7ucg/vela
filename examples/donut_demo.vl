@@ -1,0 +1,24 @@
+// A donut demo: a ring that fills to an animated value and loops. Built on
+// donut.vl + uitheme.vl.
+//   vela build --target web examples/donut_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use donut
+
+fn main() {
+  set_theme(dark_theme())
+
+  let f = frame()
+  let phase = f - (f / 240) * 240
+  let v = to_float(phase) / 240.0
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 20, "color": color_token("bg"), "w": 320, "h": 360,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Storage", "w": 240, "h": 36 },
+      donut(v, 220, 40)
+    ]
+  }
+  scene
+}
