@@ -1,0 +1,52 @@
+// banner.vl — a material banner (Flutter's MaterialBanner), in pure Vela. A
+// persistent, full-width strip at the top of the content holding a leading dot,
+// a message, and one or two text actions. Unlike a snackbar (toast.vl) it stays
+// until the user acts on it.
+//
+// Built on widgets.vl's hit-routing. Show/dismiss by a stored flag; place it as
+// the first child of your page column. Drive it with:
+//   if clicked("<id>.a0") { ...; banner_hide(id) }
+//   if clicked("<id>.a1") { banner_hide(id) }
+// Call per frame.
+
+use uitheme
+
+fn banner_show(id) { remember(id, true) }
+fn banner_hide(id) { remember(id, false) }
+fn banner_visible(id) { recall(id, true) }
+
+// A single text action `label` with id `aid`, tinted on hover.
+fn banner_action(aid, label) {
+  let tc = if hovering(aid) { token("accent") } else { token("text") }
+  {
+    "type": "row", "id": aid, "h": 36, "pad": 10, "radius": 8, "cross": "center",
+    "children": [ { "type": "text", "color": hex_color(tc), "content": label, "w": 90, "h": 20 } ]
+  }
+}
+
+// A banner `w` wide carrying `msg` and up to two actions `a0`/`a1` (labels; pass
+// "" to omit an action). Renders nothing while hidden. Action ids are
+// "<id>.a0" / "<id>.a1".
+fn banner(id, msg, a0, a1, w) {
+  if recall(id, true) {
+    let acts = []
+    if a1 != "" { push(acts, banner_action(join([id, ".a1"], ""), a1)) }
+    if a0 != "" { push(acts, banner_action(join([id, ".a0"], ""), a0)) }
+    {
+      "type": "col", "w": w, "pad": 16, "gap": 12, "radius": 12,
+      "color": hex_color(token("field")), "border": [1, 255, 255, 255, 24],
+      "children": [
+        {
+          "type": "row", "w": w - 32, "gap": 12, "cross": "center",
+          "children": [
+            { "type": "col", "w": 10, "h": 10, "radius": 5, "color": hex_color(token("accent")) },
+            { "type": "text", "color": color_token("text"), "content": msg, "w": w - 70, "h": 22 }
+          ]
+        },
+        { "type": "row", "w": w - 32, "gap": 8, "main": "end", "children": acts }
+      ]
+    }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}
