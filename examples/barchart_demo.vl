@@ -1,0 +1,32 @@
+// A bar-chart demo: weekly values with the peak day highlighted. Built on
+// barchart.vl + uitheme.vl.
+//   vela build --target web examples/barchart_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use barchart
+
+fn main() {
+  set_theme(dark_theme())
+
+  let values = [12, 19, 7, 24, 16, 21, 9]
+  let labels = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+
+  // find the peak index to highlight
+  let hi = 0
+  let i = 1
+  while i < len(values) {
+    if values[i] > values[hi] { hi = i }
+    i = i + 1
+  }
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 26, "color": color_token("bg"), "w": 460, "h": 320,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "This week", "w": 400, "h": 40 },
+      bar_chart(values, labels, 40, 160, hi),
+      { "type": "text", "color": hex_color(token("accent")),
+        "content": join(["peak: ", labels[hi], " (", to_str(values[hi]), ")"], ""), "w": 400, "h": 24 }
+    ]
+  }
+  scene
+}

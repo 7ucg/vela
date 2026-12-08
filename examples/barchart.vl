@@ -1,0 +1,37 @@
+// barchart.vl — a small vertical bar chart, in pure Vela. Draws one accent bar
+// per value, each scaled to the largest value, with a label row beneath. Pure
+// render — no state, no routing. For a numeric readout pass a highlighted index.
+
+use uitheme
+
+fn bc_max(values) {
+  let m = 1
+  let i = 0
+  while i < len(values) {
+    if values[i] > m { m = values[i] }
+    i = i + 1
+  }
+  m
+}
+
+// A chart `h` tall with bars `bw` wide. `hi` is the index drawn in a brighter
+// tint (pass 0-1 for none). Bars sit on a shared baseline; labels go below.
+fn bar_chart(values, labels, bw, h, hi) {
+  let m = bc_max(values)
+  let cols = []
+  let i = 0
+  while i < len(values) {
+    let fh = to_int(to_float(h) * to_float(values[i]) / to_float(m))
+    let tint = if i == hi { token("accent") } else { token("surface_hi") }
+    push(cols, {
+      "type": "col", "gap": 8, "cross": "center",
+      "children": [
+        { "type": "col", "w": bw, "h": h, "main": "end",
+          "children": [ { "type": "row", "w": bw, "h": fh, "radius": 6, "color": hex_color(tint) } ] },
+        { "type": "text", "color": color_token("text"), "content": labels[i], "w": bw, "h": 18 }
+      ]
+    })
+    i = i + 1
+  }
+  { "type": "row", "gap": 14, "cross": "end", "children": cols }
+}
