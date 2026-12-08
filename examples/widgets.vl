@@ -96,7 +96,7 @@ fn center(child, w, h) {
 // `child` lays out inside it (centered here).
 fn expand(child, weight) {
   {
-    "type": "col", "flex": weight, "main": "center", "cross": "center",
+    "type": "col", "flex": weight, "main": "center", "cross": "stretch",
     "children": [ child ]
   }
 }

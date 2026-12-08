@@ -39,13 +39,14 @@ fn main() {
         "main": "center", "cross": "center",
         "children": [ { "type": "text", "content": "centered", "w": 180, "h": 36 } ]
       },
-      // three flex bars (weights 1 / 2 / 1) splitting a 624-wide row
+      // flex widths (1 / 2 / 1) + cross:stretch heights: the cells have no
+      // pinned height, so stretch is what makes them fill the 56px row.
       {
-        "type": "row", "w": 624, "h": 56, "gap": 8,
+        "type": "row", "w": 624, "h": 56, "gap": 8, "cross": "stretch",
         "children": [
-          { "type": "col", "flex": 1, "h": 56, "radius": 8, "color": hex_color("#3a4a78") },
-          { "type": "col", "flex": 2, "h": 56, "radius": 8, "color": hex_color("#5a7cff") },
-          { "type": "col", "flex": 1, "h": 56, "radius": 8, "color": hex_color("#3a4a78") }
+          { "type": "col", "flex": 1, "radius": 8, "color": hex_color("#3a4a78") },
+          { "type": "col", "flex": 2, "radius": 8, "color": hex_color("#5a7cff") },
+          { "type": "col", "flex": 1, "radius": 8, "color": hex_color("#3a4a78") }
         ]
       }
     ]

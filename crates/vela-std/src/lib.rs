@@ -1277,8 +1277,9 @@ fn to_align(v: Option<&Value>, field: &str) -> Result<velora_engine::Align, Stri
             "start" => Ok(Align::Start),
             "center" => Ok(Align::Center),
             "end" => Ok(Align::End),
+            "stretch" => Ok(Align::Stretch),
             other => Err(format!(
-                "\"{field}\" must be start/center/end, got `{other}`"
+                "\"{field}\" must be start/center/end/stretch, got `{other}`"
             )),
         },
         Some(_) => Err(format!("\"{field}\" must be a string")),

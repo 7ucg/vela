@@ -22,6 +22,10 @@ pub enum Align {
     Start,
     Center,
     End,
+    /// Cross-axis only: force each child to fill the box's cross extent
+    /// (Flutter's CrossAxisAlignment.stretch). On the main axis it behaves like
+    /// `Start` — distributing main space is flex's job, not alignment's.
+    Stretch,
 }
 
 /// RGBA, 0–255.
@@ -293,9 +297,10 @@ fn child_places(dir: Dir, style: &Style, children: &[Node], size: Size) -> Vec<C
     let content_main = eff_main.iter().sum::<f32>() + gaps;
     let free = (avail_main - content_main).max(0.0);
     let lead = match style.main {
-        Align::Start => 0.0,
         Align::Center => free / 2.0,
         Align::End => free,
+        // Start, and Stretch (meaningless on the main axis), pack from the lead
+        Align::Start | Align::Stretch => 0.0,
     };
     let mut main_cursor = style.pad + lead;
     let mut out = Vec::with_capacity(children.len());
@@ -304,26 +309,34 @@ fn child_places(dir: Dir, style: &Style, children: &[Node], size: Size) -> Vec<C
             Dir::Row => (cs.h, inner_h),
             Dir::Col => (cs.w, inner_w),
         };
-        let cross = style.pad
-            + match style.cross {
-                Align::Start => 0.0,
-                Align::Center => (avail_cross - child_cross) / 2.0,
-                Align::End => avail_cross - child_cross,
-            };
+        // cross offset, plus (for Stretch) a forced cross size to fill the box
+        let (cross_off, cross_forced) = match style.cross {
+            Align::Start => (0.0, None),
+            Align::Center => ((avail_cross - child_cross) / 2.0, None),
+            Align::End => (avail_cross - child_cross, None),
+            Align::Stretch => (0.0, Some(avail_cross)),
+        };
+        let cross = style.pad + cross_off;
         let (dx, dy) = match dir {
             Dir::Row => (main_cursor, cross),
             Dir::Col => (cross, main_cursor),
         };
-        // force only the flex child's main-axis size; cross and inflexible
-        // children keep their intrinsic size.
-        let (fw, fh) = if node_flex(child) > 0.0 {
+        // force the flex child's main-axis size and, under Stretch, every
+        // child's cross-axis size; otherwise keep the intrinsic size.
+        let mut fw = None;
+        let mut fh = None;
+        if node_flex(child) > 0.0 {
             match dir {
-                Dir::Row => (Some(em), None),
-                Dir::Col => (None, Some(em)),
+                Dir::Row => fw = Some(em),
+                Dir::Col => fh = Some(em),
             }
-        } else {
-            (None, None)
-        };
+        }
+        if let Some(cf) = cross_forced {
+            match dir {
+                Dir::Row => fh = Some(cf),
+                Dir::Col => fw = Some(cf),
+            }
+        }
         out.push(ChildPlace { dx, dy, fw, fh });
         main_cursor += em + style.gap;
     }
@@ -1637,6 +1650,39 @@ mod tests {
         );
         assert_eq!(fills[1], rect(40.0, 0.0, 15.0, 10.0), "flex 1 → 1/4 of 60");
         assert_eq!(fills[2], rect(55.0, 0.0, 45.0, 10.0), "flex 3 → 3/4 of 60");
+    }
+
+    #[test]
+    fn cross_stretch_fills_child_to_box_cross_extent() {
+        // a child with no pinned height has intrinsic h=0; under cross=Stretch
+        // it is forced to the row's full inner height.
+        let child = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(20.0),
+                color: Some([255, 0, 0, 255]),
+                ..Default::default()
+            },
+            vec![],
+        );
+        let row = Node::boxed(
+            Dir::Row,
+            Style {
+                w: Some(60.0),
+                h: Some(40.0),
+                cross: Align::Stretch,
+                ..Default::default()
+            },
+            vec![child],
+        );
+        let fill = layout(&row)
+            .iter()
+            .find_map(|c| match c {
+                DrawCmd::Fill { rect, .. } => Some(*rect),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(fill, rect(0.0, 0.0, 20.0, 40.0), "stretched to full height");
     }
 
     #[test]
