@@ -1,0 +1,42 @@
+// notification.vl — a notification list item, in pure Vela. A round avatar with
+// initials, a title + body, and a right column with the time and an unread dot.
+// Pure render — stack several in a column for a notification feed.
+
+use uitheme
+
+// One item `w` wide. `unread` shows an accent dot and tints the background.
+fn notif_item(initials, tint, title, body, time, unread, w) {
+  let bg = if unread { token("surface_hi") } else { token("surface") }
+  let dot = if unread {
+    { "type": "row", "w": 10, "h": 10, "radius": 5, "color": color_token("accent") }
+  } else {
+    { "type": "row", "w": 10, "h": 10 }
+  }
+  { "type": "row", "w": w, "pad": 16, "gap": 14, "radius": 12, "cross": "center", "color": hex_color(bg),
+    "children": [
+      { "type": "row", "w": 44, "h": 44, "radius": 22, "main": "center", "cross": "center", "color": hex_color(tint),
+        "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": initials, "w": 28, "h": 22 } ] },
+      { "type": "col", "flex": 1, "gap": 4,
+        "children": [
+          { "type": "text", "color": color_token("text"), "content": title, "w": w - 140, "h": 20 },
+          { "type": "text", "color": hex_color(token("line")), "content": body, "w": w - 140, "h": 18 }
+        ] },
+      { "type": "col", "gap": 8, "cross": "end",
+        "children": [
+          { "type": "text", "color": hex_color(token("line")), "content": time, "w": 54, "h": 16 },
+          dot
+        ] }
+    ] }
+}
+
+// A feed of items. `items` is a list of [initials, tint, title, body, time, unread].
+fn notif_list(items, w) {
+  let rows = []
+  let i = 0
+  while i < len(items) {
+    let it = items[i]
+    push(rows, notif_item(it[0], it[1], it[2], it[3], it[4], it[5], w))
+    i = i + 1
+  }
+  { "type": "col", "w": w, "gap": 10, "children": rows }
+}

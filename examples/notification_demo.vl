@@ -1,0 +1,26 @@
+// A notification demo: a feed of items, unread ones tinted with an accent dot.
+// Built on notification.vl + uitheme.vl.
+//   vela build --target web examples/notification_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use notification
+
+fn main() {
+  set_theme(dark_theme())
+
+  let items = [
+    ["MJ", "#3b82f6", "Maria commented", "Looks great, merging now", "2m", true],
+    ["DV", "#22c55e", "Deploy finished", "v1.4.0 is live", "18m", true],
+    ["KN", "#f59e0b", "Kai mentioned you", "@you can you review?", "1h", false],
+    ["SB", "#8b5cf6", "New follower", "Sam started following you", "3h", false]
+  ]
+
+  let scene = {
+    "type": "col", "pad": 36, "gap": 22, "color": color_token("bg"), "w": 480, "h": 480,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Notifications", "w": 400, "h": 40 },
+      notif_list(items, 408)
+    ]
+  }
+  scene
+}
