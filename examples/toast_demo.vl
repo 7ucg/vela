@@ -1,0 +1,36 @@
+// A toast demo: a button raises a snackbar that slides up from the bottom and
+// auto-dismisses. Built on toast.vl (Stack overlay + anim slide) + widgets.vl.
+//   vela build --target web examples/toast_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use toast
+
+fn main() {
+  set_theme(dark_theme())
+
+  // raise a toast on the button click; it hides itself after 120 frames (~2s)
+  if clicked("show") { snack_show("Saved. This toast will fade on its own.", 120) }
+
+  let page = {
+    "type": "col", "pad": 44, "gap": 28, "color": color_token("bg"), "w": 720, "h": 480,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Toast", "w": 600, "h": 56 },
+      { "type": "text", "color": color_token("text"),
+        "content": "tap to raise a snackbar — it slides up, holds, slides out",
+        "w": 640, "h": 32 },
+      button("show", "Save", 260, 88)
+    ]
+  }
+
+  // overlay: page underneath, the toast floated at the bottom-center when live
+  let layers = [page]
+  if snack_active() { push(layers, snackbar(560)) }
+
+  let scene = {
+    "type": "stack", "w": 720, "h": 480, "main": "end", "cross": "center",
+    "children": layers
+  }
+  ui_tick(scene)
+  scene
+}

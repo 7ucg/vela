@@ -1,0 +1,50 @@
+// toast.vl — a snackbar / toast (Flutter's ScaffoldMessenger.showSnackBar), in
+// pure Vela. A transient message that slides up from the bottom, holds, then
+// slides back out and disappears on its own after a set number of frames.
+//
+// It composes two earlier pieces: the engine's Stack (to float over the page)
+// and anim.vl's easing (for the slide). State is two store keys — the frame the
+// toast should hide at, and its total duration — so the slide-in and slide-out
+// windows can be measured against the live frame counter. No engine support.
+//
+// Usage: call snack_show(msg, dur) to raise one (e.g. from a button click), then
+// render the page inside a bottom-aligned Stack whose last child is snackbar(w)
+// when snack_active(). See toast_demo.vl.
+
+use uitheme
+use anim
+
+// Raise a toast carrying `msg` for `dur` frames (~60/s), starting this frame.
+fn snack_show(msg, dur) {
+  remember("snack_msg", msg)
+  remember("snack_dur", dur)
+  remember("snack_until", frame() + dur)
+}
+
+// Is a toast currently on screen?
+fn snack_active() { frame() < recall("snack_until", 0) }
+
+// The toast pill, `w` wide. Slides up over its first 12 frames and back down
+// over its last 12 (eased), so entry and exit both animate; in between it rests
+// at the bottom. Place it as the last child of a Stack with main:end — only
+// when snack_active(), or it renders stale.
+fn snackbar(w) {
+  let until = recall("snack_until", 0)
+  let dur = recall("snack_dur", 1)
+  let age = frame() - (until - dur) // frames since it appeared
+  let remain = until - frame()      // frames until it hides
+  // progress in [0,1]: ramps up over the first 12 frames, down over the last 12
+  let pin = to_float(clamp(age, 0, 12)) / 12.0
+  let pout = to_float(clamp(remain, 0, 12)) / 12.0
+  let t = min(pin, pout)
+  // 60px below the rest line → 20px above the bottom edge, decelerating
+  let dy = lerp(60, -20, ease_out(t))
+  {
+    "type": "col", "w": w, "pad": 18, "radius": 12, "offset": [0, dy],
+    "color": color_token("surface_hi"), "border": token("border"),
+    "children": [
+      { "type": "text", "color": color_token("text"),
+        "content": recall("snack_msg", ""), "w": w - 36, "h": 28 }
+    ]
+  }
+}
