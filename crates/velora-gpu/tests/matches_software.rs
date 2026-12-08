@@ -106,3 +106,48 @@ fn single_fill_is_exact() {
     let gpu = velora_gpu::render(&cmds, 64, 48, bg);
     assert_eq!(gpu.rgba, soft.rgba);
 }
+
+#[test]
+fn clipped_fills_match() {
+    if !gpu_available() {
+        return;
+    }
+    // A clip that cuts a larger fill down, then a fill OUTSIDE the clip that must
+    // be untouched — exercises PushClip/PopClip clamping byte-for-byte.
+    let cmds = vec![
+        DrawCmd::PushClip {
+            rect: Rect {
+                x: 8.0,
+                y: 8.0,
+                w: 20.0,
+                h: 16.0,
+            },
+        },
+        DrawCmd::Fill {
+            rect: Rect {
+                x: 4.0,
+                y: 4.0,
+                w: 40.0,
+                h: 40.0,
+            },
+            color: [200, 80, 90, 255],
+        },
+        DrawCmd::PopClip,
+        DrawCmd::Fill {
+            rect: Rect {
+                x: 40.0,
+                y: 2.0,
+                w: 10.0,
+                h: 10.0,
+            },
+            color: [40, 160, 110, 255],
+        },
+    ];
+    let bg = [10, 10, 14, 255];
+    let soft = velora_engine::rasterize(&cmds, 64, 48, bg);
+    let gpu = velora_gpu::render(&cmds, 64, 48, bg);
+    assert_eq!(
+        gpu.rgba, soft.rgba,
+        "clipped GPU output must match software"
+    );
+}

@@ -11,7 +11,7 @@
 //! portable core (see `spikes/wgpu-mobile` for the on-device surface variant).
 
 use std::borrow::Cow;
-use velora_engine::{Color, DrawCmd, Pixmap};
+use velora_engine::{Color, DrawCmd, Pixmap, Rect};
 
 /// One instance uploaded to the GPU: a pixel-space rect + an rgba color.
 #[repr(C)]
@@ -21,14 +21,34 @@ struct Inst {
     color: [f32; 4],
 }
 
-/// Integer pixel bounds for a rect, identical to `velora_engine`'s `fill_rect`
-/// (floor the origin, round the far edge, clamp to the canvas).
-fn bounds(x: f32, y: f32, w: f32, h: f32, cw: u32, ch: u32) -> [f32; 4] {
-    let x0 = x.max(0.0) as u32;
-    let y0 = y.max(0.0) as u32;
-    let x1 = ((x + w).round() as i64).clamp(0, cw as i64) as u32;
-    let y1 = ((y + h).round() as i64).clamp(0, ch as i64) as u32;
-    [x0 as f32, y0 as f32, x1 as f32, y1 as f32]
+/// Integer pixel bounds for a rect, byte-identical to `velora_engine`'s
+/// `pixel_bounds`: origin truncated, far edge rounded, clamped to the canvas
+/// AND the active `clip`. A rect fully outside the clip collapses to zero area.
+fn bounds(x: f32, y: f32, w: f32, h: f32, cw: u32, ch: u32, clip: Rect) -> [f32; 4] {
+    let lo_x = x.max(0.0).max(clip.x);
+    let lo_y = y.max(0.0).max(clip.y);
+    let hi_x = (x + w).min(clip.x + clip.w);
+    let hi_y = (y + h).min(clip.y + clip.h);
+    let x0 = (lo_x as i64).clamp(0, cw as i64) as u32;
+    let y0 = (lo_y as i64).clamp(0, ch as i64) as u32;
+    let x1 = (hi_x.round() as i64).clamp(0, cw as i64) as u32;
+    let y1 = (hi_y.round() as i64).clamp(0, ch as i64) as u32;
+    [x0 as f32, y0 as f32, x1.max(x0) as f32, y1.max(y0) as f32]
+}
+
+/// Intersection of two rects (zero size if they don't overlap) — mirrors
+/// `velora_engine`'s clip-stack intersection so clipping matches byte-for-byte.
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let right = (a.x + a.w).min(b.x + b.w);
+    let bottom = (a.y + a.h).min(b.y + b.h);
+    Rect {
+        x,
+        y,
+        w: (right - x).max(0.0),
+        h: (bottom - y).max(0.0),
+    }
 }
 
 fn col(c: Color) -> [f32; 4] {
@@ -47,19 +67,30 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
         rect: [0.0, 0.0, w as f32, h as f32],
         color: col(bg),
     }];
+    // Clip stack mirroring the CPU rasterizer: solid quads only, so clamping
+    // each quad's bounds to the active clip rect clips the fill byte-for-byte —
+    // no scissor pass needed.
+    let full = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: w as f32,
+        h: h as f32,
+    };
+    let mut clips = vec![full];
     for cmd in cmds {
+        let clip = *clips.last().unwrap();
         match cmd {
             DrawCmd::Fill { rect, color } => v.push(Inst {
-                rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h),
+                rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h, clip),
                 color: col(*color),
             }),
             // shortcut: this instanced-quad backend paints sharp rectangles, so
             // rounded corners and borders are approximated as full/edge quads;
             // it is NOT byte-exact with the CPU rasterizer for these (the
-            // matches_software parity test only uses plain Fill/Text). upgrade:
-            // an SDF fragment shader for true rounded corners + strokes.
+            // matches_software parity test only uses plain Fill/Text/clip).
+            // upgrade: an SDF fragment shader for true rounded corners + strokes.
             DrawCmd::RoundedFill { rect, color, .. } => v.push(Inst {
-                rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h),
+                rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h, clip),
                 color: col(*color),
             }),
             DrawCmd::Border {
@@ -75,7 +106,7 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
                     (rect.x + rect.w - bw, rect.y, bw, rect.h),
                 ] {
                     v.push(Inst {
-                        rect: bounds(ex, ey, ew, eh, w, h),
+                        rect: bounds(ex, ey, ew, eh, w, h, clip),
                         color: c,
                     });
                 }
@@ -83,7 +114,7 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
             DrawCmd::Text {
                 x, y, w: tw, h: th, ..
             } => v.push(Inst {
-                rect: bounds(*x, *y, *tw, *th, w, h),
+                rect: bounds(*x, *y, *tw, *th, w, h, clip),
                 color: col([200, 200, 210, 255]),
             }),
             // shortcut: no texture-upload path yet, so an image is drawn as a
@@ -92,13 +123,15 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
             DrawCmd::Image {
                 x, y, w: iw, h: ih, ..
             } => v.push(Inst {
-                rect: bounds(*x, *y, *iw as f32, *ih as f32, w, h),
+                rect: bounds(*x, *y, *iw as f32, *ih as f32, w, h, clip),
                 color: col([180, 180, 190, 255]),
             }),
-            // shortcut: clipping is ignored by this quad backend (the CPU
-            // rasterizer honours it). upgrade: track a scissor stack and clamp
-            // each quad to the active clip, or set a wgpu scissor per clip span.
-            DrawCmd::PushClip { .. } | DrawCmd::PopClip => {}
+            DrawCmd::PushClip { rect } => clips.push(intersect(clip, *rect)),
+            DrawCmd::PopClip => {
+                if clips.len() > 1 {
+                    clips.pop();
+                }
+            }
         }
     }
     v
