@@ -1,0 +1,48 @@
+// steps.vl — a stepper / wizard (Flutter's Stepper), in pure Vela. A numbered
+// step indicator (filled circles joined by connectors) above a body, advanced
+// with Back / Next. Steps up to the current index read as done (accent); the
+// rest are pending.
+//
+// Built on widgets.vl's hit-routing. The current step is stored under `id` as an
+// index. Advance in the program with steps_next(id, n) / steps_back(id), e.g.:
+//   if clicked("next") { steps_next("wiz", n) }
+//   if clicked("back") { steps_back("wiz") }
+// Call per frame.
+
+use uitheme
+
+// The current step index (0-based) for wizard `id`.
+fn steps_value(id) { recall(id, 0) }
+
+// Advance / go back, clamped to [0, n-1] and [0, ∞).
+fn steps_next(id, n) { remember(id, min(recall(id, 0) + 1, n - 1)) }
+fn steps_back(id) { remember(id, max(recall(id, 0) - 1, 0)) }
+
+// A single numbered circle: accent when i <= current, field otherwise.
+fn step_dot(i, current) {
+  let done = i <= current
+  let bg = if done { token("accent") } else { token("field") }
+  let tc = if done { "#ffffff" } else { token("text") }
+  {
+    "type": "row", "w": 36, "h": 36, "radius": 18, "main": "center", "cross": "center",
+    "color": hex_color(bg),
+    "children": [ { "type": "text", "color": hex_color(tc), "content": to_str(i + 1), "w": 14, "h": 18 } ]
+  }
+}
+
+// The step indicator for `n` steps with `current` selected, `w` wide. Dots are
+// joined by connector bars that fill once their left step is done.
+fn step_indicator(n, current, w) {
+  let kids = []
+  let i = 0
+  while i < n {
+    push(kids, step_dot(i, current))
+    if i < n - 1 {
+      let lit = i < current
+      let bc = if lit { token("accent") } else { token("field") }
+      push(kids, { "type": "col", "flex": 1, "h": 4, "radius": 2, "color": hex_color(bc) })
+    }
+    i = i + 1
+  }
+  { "type": "row", "w": w, "gap": 8, "cross": "center", "children": kids }
+}

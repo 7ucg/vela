@@ -1,0 +1,47 @@
+// A stepper/wizard demo: a numbered indicator over a step body, advanced with
+// Back / Next. Built on steps.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/steps_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use steps
+
+fn main() {
+  set_theme(dark_theme())
+
+  let titles = ["Account", "Profile", "Confirm"]
+  let bodies = [
+    "Create your account and pick a username.",
+    "Add a display name and an avatar.",
+    "Review everything, then finish."
+  ]
+  let n = len(titles)
+
+  if clicked("next") { steps_next("wiz", n) }
+  if clicked("back") { steps_back("wiz") }
+
+  let cur = steps_value("wiz")
+  let w = 460
+
+  let last = cur == n - 1
+  let next_label = if last { "Done" } else { "Next" }
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 28, "color": color_token("bg"), "w": 540, "h": 400,
+    "children": [
+      step_indicator(n, cur, w),
+      { "type": "text", "color": color_token("text"),
+        "content": join(["Step ", to_str(cur + 1), ": ", titles[cur]], ""), "w": w, "h": 34 },
+      { "type": "text", "color": color_token("text"), "content": bodies[cur], "w": w, "h": 48 },
+      {
+        "type": "row", "w": w, "gap": 12,
+        "children": [
+          button("back", "Back", 120, 48),
+          button("next", next_label, 120, 48)
+        ]
+      }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
