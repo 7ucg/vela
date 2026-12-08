@@ -1,0 +1,33 @@
+// listtile.vl — a list row (Flutter's ListTile), in pure Vela. A tappable row
+// with an optional leading node (avatar/icon), a title + optional subtitle, and
+// an optional trailing node, laid out left · middle(flex) · right.
+//
+// Built on widgets.vl's hit-routing (row carries id `id`, hover tint). Pass an
+// empty string "" for no subtitle, and `nil_node()` for no leading/trailing.
+// Toggle/handle taps in the program with: if clicked(id) { ... }. Call per frame.
+
+use uitheme
+
+// A zero-size spacer node, used where a leading/trailing slot is unused.
+fn nil_node() { { "type": "col", "w": 0, "h": 0 } }
+
+// A list row `w` wide. `leading`/`trailing` are scene nodes (or nil_node()),
+// `title` is required, `subtitle` optional ("" to omit).
+fn list_tile(id, leading, title, subtitle, trailing, w) {
+  let bg = if hovering(id) { token("field_hi") } else { token("field") }
+
+  let mid_kids = [
+    { "type": "text", "color": color_token("text"), "content": title, "w": w - 140, "h": 24 }
+  ]
+  if subtitle != "" {
+    push(mid_kids, { "type": "text", "color": color_token("text"),
+      "content": subtitle, "w": w - 140, "h": 20 })
+  }
+  let mid = { "type": "col", "flex": 1, "gap": 2, "cross": "start", "children": mid_kids }
+
+  {
+    "type": "row", "id": id, "w": w, "pad": 12, "gap": 14, "radius": 12,
+    "cross": "center", "color": hex_color(bg),
+    "children": [ leading, mid, trailing ]
+  }
+}

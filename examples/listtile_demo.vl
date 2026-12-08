@@ -1,0 +1,41 @@
+// A ListTile demo: a settings-style list of rows with avatars, titles,
+// subtitles and a trailing chevron glyph. Built on listtile.vl + avatar.vl.
+//   vela build --target web examples/listtile_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use listtile
+
+// a 44×44 circular avatar holding centered initials
+fn av(initials) {
+  { "type": "row", "w": 44, "h": 44, "radius": 22, "main": "center", "cross": "center",
+    "color": hex_color(token("accent")),
+    "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": initials, "w": 24, "h": 18 } ] }
+}
+
+// a small ">" chevron node for the trailing slot
+fn chevron() {
+  { "type": "row", "w": 20, "h": 24, "cross": "center", "main": "center",
+    "children": [ { "type": "text", "color": color_token("text"), "content": ">", "w": 12, "h": 20 } ] }
+}
+
+fn main() {
+  set_theme(dark_theme())
+
+  let w = 440
+  let rows = [
+    list_tile("row.ada", av("AL"), "Ada Lovelace", "Online", chevron(), w),
+    list_tile("row.alan", av("AT"), "Alan Turing", "Last seen 2h ago", chevron(), w),
+    list_tile("row.grace", av("GH"), "Grace Hopper", "Typing…", chevron(), w)
+  ]
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 10, "color": color_token("bg"), "w": 540, "h": 420,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Contacts", "w": 440, "h": 48 },
+      rows[0], rows[1], rows[2]
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
