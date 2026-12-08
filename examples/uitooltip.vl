@@ -1,0 +1,30 @@
+// uitooltip.vl — a live, cursor-following tooltip (Flutter's Tooltip), in pure
+// Vela. (The sibling tooltip.vl is the static M5 SDK example; this is the
+// interactive version.) When the pointer rests on a target widget, a small
+// label floats next to the cursor.
+//
+// It reads hover state from widgets.vl (so ui_tick must run) and the live
+// pointer from mouse(). Because the label is positioned by an absolute offset
+// from the scene root, place it as the LAST child of a page-level Stack — the
+// offset then measures from the top-left of the whole screen, i.e. true screen
+// coordinates.
+
+use uitheme
+
+// A floating label for target `id`, `tw` wide. Rendered at the cursor (offset a
+// little down-right so it doesn't sit under the pointer) while `id` is hovered;
+// otherwise a zero-size node that draws nothing. Add it to a page-level Stack.
+fn tooltip_for(id, label, tw) {
+  if hovering(id) {
+    let m = mouse()
+    {
+      "type": "col", "pad": 10, "radius": 8, "offset": [m["x"] + 16, m["y"] + 18],
+      "color": color_token("surface_hi"), "border": token("border"),
+      "children": [
+        { "type": "text", "color": color_token("text"), "content": label, "w": tw, "h": 22 }
+      ]
+    }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}

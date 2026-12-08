@@ -1,0 +1,38 @@
+// A tooltip demo: hover a button to float a label at the cursor. Built on
+// uitooltip.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/tooltip_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use uitooltip
+
+fn main() {
+  set_theme(dark_theme())
+
+  let page = {
+    "type": "col", "pad": 48, "gap": 26, "color": color_token("bg"), "w": 700, "h": 460,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Tooltip", "w": 560, "h": 56 },
+      { "type": "text", "color": color_token("text"), "content": "hover a button — a hint follows the cursor", "w": 560, "h": 32 },
+      {
+        "type": "row", "gap": 20,
+        "children": [
+          button("save", "Save", 200, 84),
+          button("del", "Delete", 200, 84)
+        ]
+      }
+    ]
+  }
+
+  // overlay the page-level tooltips; only the hovered one renders (at the cursor)
+  let scene = {
+    "type": "stack", "w": 700, "h": 460,
+    "children": [
+      page,
+      tooltip_for("save", "Save your changes", 220),
+      tooltip_for("del", "Delete — cannot be undone", 300)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
