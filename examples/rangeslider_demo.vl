@@ -1,0 +1,30 @@
+// A range-slider demo: drag the two knobs to set a lo..hi range; the readout
+// shows both as percentages. Built on rangeslider.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/rangeslider_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use rangeslider
+
+fn pct(v) { to_str(to_int(v * 100.0)) }
+
+fn main() {
+  set_theme(dark_theme())
+
+  let w = 340
+  let lo = range_lo("price")
+  let hi = range_hi("price")
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 30, "color": color_token("bg"), "w": 460, "h": 280,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Price range", "w": 360, "h": 44 },
+      range_slider("price", w, 26),
+      { "type": "text", "color": color_token("text"),
+        "content": join([pct(lo), "%  –  ", pct(hi), "%"], ""), "w": 360, "h": 28 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

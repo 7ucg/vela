@@ -1,0 +1,54 @@
+// rangeslider.vl — a two-thumb range slider (Flutter's RangeSlider), in pure
+// Vela. A track with a lo and a hi knob; dragging either moves it, clamped so lo
+// never passes hi. The segment between them is accent-filled.
+//
+// Built on widgets.vl's pointer state (pressing) and mouse(), the two-thumb twin
+// of widgets.vl's slider. Values 0..1 are stored under "<id>.lo" / "<id>.hi".
+// Call per frame; read with range_lo(id) / range_hi(id).
+
+use uitheme
+use widgets
+
+fn range_lo(id) { recall(join([id, ".lo"], ""), 0.3) }
+fn range_hi(id) { recall(join([id, ".hi"], ""), 0.7) }
+
+// A range slider `id`, `w` wide with `h`-tall knobs. Drag a knob to move it.
+fn range_slider(id, w, h) {
+  let lok = join([id, ".lo"], "")
+  let hik = join([id, ".hi"], "")
+  let lastk = join([id, ".lx"], "")
+
+  let lo = recall(lok, 0.3)
+  let hi = recall(hik, 0.7)
+  let mx = mouse()["x"]
+  let last = recall(lastk, mx)
+  let dv = to_float(mx - last) / to_float(w - h)
+  // drag whichever knob is held, clamped against the other
+  if pressing(lok) { remember(lok, clamp(lo + dv, 0.0, hi)) }
+  if pressing(hik) { remember(hik, clamp(hi + dv, lo, 1.0)) }
+  remember(lastk, mx) // track pointer x so the first drag delta is ~0
+
+  let vlo = recall(lok, 0.3)
+  let vhi = recall(hik, 0.7)
+  let span = to_float(w - h)
+  let xlo = vlo * span
+  let xhi = vhi * span
+  let ty = h / 2 - h / 6 // center the thin track in the knob height
+
+  {
+    "type": "stack", "w": w, "h": h, "main": "start", "cross": "start",
+    "children": [
+      // full track
+      { "type": "col", "w": w, "h": h / 3, "radius": h / 6, "offset": [0, ty],
+        "color": color_token("field") },
+      // active segment between the knobs
+      { "type": "col", "w": xhi - xlo, "h": h / 3, "radius": h / 6,
+        "offset": [xlo + to_float(h / 2), ty], "color": color_token("accent") },
+      // lo + hi knobs (hit targets)
+      { "type": "col", "id": lok, "w": h, "h": h, "radius": h / 2, "offset": [xlo, 0],
+        "color": color_token("accent"), "border": [2, 255, 255, 255, 60] },
+      { "type": "col", "id": hik, "w": h, "h": h, "radius": h / 2, "offset": [xhi, 0],
+        "color": color_token("accent"), "border": [2, 255, 255, 255, 60] }
+    ]
+  }
+}
