@@ -1,0 +1,9 @@
+// Helper module for `examples/modules_select.vl`: two defs, of which the
+// importer selectively pulls in only `twice`.
+pub fn twice(n) {
+    n * 2
+}
+
+pub fn secret(n) {
+    n + 1000
+}

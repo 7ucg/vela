@@ -438,6 +438,43 @@ fn modules() {
     assert_eq!(run("modules.vl"), "hello vela\n81\n");
 }
 
+/// Selective import `use a.{x}`: only the named def is in scope.
+#[test]
+fn modules_select() {
+    assert_eq!(run("modules_select.vl"), "42\n");
+}
+
+/// A sibling def not listed in `use a.{x}` stays unbound — referencing it is a
+/// clean compile error, not a panic. Built in a throwaway dir so it neither
+/// touches `examples/` nor trips the `every_example_parses` guard.
+#[test]
+fn modules_select_hides_unlisted() {
+    let dir = std::env::temp_dir().join(format!("vela_sel_neg_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("a.vl"),
+        "pub fn shown() { 1 }\npub fn hidden() { 2 }\n",
+    )
+    .unwrap();
+    let main = dir.join("main.vl");
+    std::fs::write(
+        &main,
+        "use a.{shown}\n\nfn main() {\n    print(to_str(hidden()))\n}\n",
+    )
+    .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_vela"))
+        .args(["run", main.to_str().unwrap()])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(!out.status.success(), "unlisted name must not resolve");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("undefined name `hidden`"),
+        "expected clean undefined-name error, got: {stderr}"
+    );
+}
+
 /// `vela build` → `.vlb`, then `vela run` on the artifact gives identical output.
 #[test]
 fn build_then_run_artifact() {
@@ -493,7 +530,12 @@ fn sdk_components_build_scene() {
 
 #[test]
 fn sdk_router_navigates() {
-    assert_eq!(run("router.vl"), "Home view\nAbout view\n404: missing\n");
+    // routes resolve to views; a guarded route redirects; an unknown name 404s;
+    // a parametrized "user/:id" route extracts its id (and 404s when it doesn't match).
+    assert_eq!(
+        run("router.vl"),
+        "Home view\nAbout view\nredirect: login\n404: missing\nUser 42\n404: ghost/7\n"
+    );
 }
 
 #[test]

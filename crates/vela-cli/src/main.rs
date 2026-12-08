@@ -761,6 +761,7 @@ fn compile_file(path: &str) -> Result<vela_bytecode::Program, ExitCode> {
     load_module(
         Path::new(path),
         true,
+        None,
         &mut items,
         &mut visited,
         &mut modules,
@@ -796,9 +797,15 @@ fn compile_file(path: &str) -> Result<vela_bytecode::Program, ExitCode> {
 /// contribute their definitions to `out`; their top-level statements are
 /// dropped (only the root's run). `modules` keeps each file's source for
 /// diagnostics; `visited` dedupes and guards against import cycles.
+///
+/// `only`, when `Some`, is the selective-import list `use a.{x, y}`: it filters
+/// *this* module's own defs to just those names (its transitive imports still
+/// load in full, since the kept defs may rely on them). A non-listed name stays
+/// unbound, so referencing it is a clean `undefined name` error.
 fn load_module(
     path: &Path,
     is_root: bool,
+    only: Option<&[String]>,
     out: &mut Vec<Item>,
     visited: &mut HashSet<PathBuf>,
     modules: &mut Vec<(PathBuf, String)>,
@@ -829,18 +836,33 @@ fn load_module(
 
     for item in ast.items {
         match item {
-            // `use a.b.c` → `a/b/c.vl` relative to this file.
-            // shortcut: selective `use a.{x, y}` names are ignored; every def in
-            // the imported file joins one flat namespace. upgrade: real scoping.
+            // `use a.b.c` → `a/b/c.vl` relative to this file. `use a.{x, y}`
+            // loads the same file but exposes only the named defs (see `only`).
             Item::Use(u) => {
                 let rel = u.segments.join("/") + ".vl";
-                load_module(&dir.join(rel), false, out, visited, modules)?;
+                let sub = (!u.names.is_empty()).then_some(u.names.as_slice());
+                load_module(&dir.join(rel), false, sub, out, visited, modules)?;
             }
             Item::Stmt(_) if !is_root => {} // imported modules give defs, not main
+            // A selective import keeps only its named defs; everything else
+            // (root, plain `use`) keeps all of them.
+            other if only.is_some_and(|names| !def_is_named(&other, names)) => {}
             other => out.push(other),
         }
     }
     Ok(())
+}
+
+/// Whether a top-level definition's name is in a selective-import list. Items
+/// without a name (stray statements) never match, so they are filtered out.
+fn def_is_named(item: &Item, names: &[String]) -> bool {
+    let name = match item {
+        Item::Fn(d) => &d.name,
+        Item::Struct(d) => &d.name,
+        Item::Enum(d) => &d.name,
+        _ => return false,
+    };
+    names.iter().any(|n| n == name)
 }
 
 fn execute_program(program: vela_bytecode::Program) -> ExitCode {
@@ -1059,6 +1081,70 @@ fn hover_json(src: &str, line: usize, character: usize) -> Option<String> {
     None
 }
 
+/// Top-level names of a source as an LSP `CompletionItem[]` JSON array:
+/// functions (CompletionItemKind 3), structs (22) and enums (7). Empty on a
+/// parse error.
+fn completion_json(src: &str) -> String {
+    let Ok(prog) = vela_parser::parse(src) else {
+        return "[]".to_string();
+    };
+    let items: Vec<String> = prog
+        .items
+        .iter()
+        .filter_map(|it| {
+            let (name, kind) = match it {
+                Item::Fn(f) => (&f.name, 3),
+                Item::Struct(s) => (&s.name, 22),
+                Item::Enum(e) => (&e.name, 7),
+                _ => return None,
+            };
+            Some(format!(
+                "{{\"label\":\"{0}\",\"kind\":{kind}}}",
+                json_escape(name)
+            ))
+        })
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
+/// Go-to-definition: the `Location` (uri + span range) of the top-level item
+/// whose name is the word under the cursor, or `None` if nothing matches.
+fn definition_json(src: &str, uri: &str, line: usize, character: usize) -> Option<String> {
+    let byte = offset_at(src, line, character);
+    // Word under the cursor: run of identifier chars around `byte`.
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    let bytes = src.as_bytes();
+    let mut start = byte;
+    while start > 0 && is_ident(bytes[start - 1] as char) {
+        start -= 1;
+    }
+    let mut end = byte;
+    while end < bytes.len() && is_ident(bytes[end] as char) {
+        end += 1;
+    }
+    let word = &src[start..end];
+    if word.is_empty() {
+        return None;
+    }
+    let prog = vela_parser::parse(src).ok()?;
+    for item in &prog.items {
+        let (name, span) = match item {
+            Item::Fn(f) => (&f.name, f.span),
+            Item::Struct(s) => (&s.name, s.span),
+            Item::Enum(e) => (&e.name, e.span),
+            _ => continue,
+        };
+        if name.as_str() == word {
+            return Some(format!(
+                "{{\"uri\":\"{}\",\"range\":{}}}",
+                json_escape(uri),
+                lsp_range(src, span)
+            ));
+        }
+    }
+    None
+}
+
 /// Write one JSON-RPC message to stdout with LSP `Content-Length` framing.
 fn lsp_send(msg: &str) {
     use std::io::Write;
@@ -1081,8 +1167,8 @@ fn lsp_publish(uri: &str, src: &str) {
 /// `vela lsp`: a minimal Language Server over stdio (JSON-RPC, `Content-Length`
 /// framing). Handles `initialize`/`shutdown`/`exit`, republishes the lint
 /// diagnostics on `didOpen`/`didChange`/`didClose` (full text sync), and
-/// answers `documentSymbol` and `hover` from the open-document store.
-/// Completion and go-to-definition are TODO.
+/// answers `documentSymbol`, `hover`, `completion` and `definition` from the
+/// open-document store.
 fn lsp() -> ExitCode {
     use std::io::{BufRead, Read};
     let stdin = std::io::stdin();
@@ -1121,7 +1207,7 @@ fn lsp() -> ExitCode {
         let id = msg.get("id").cloned().unwrap_or(serde_json::Value::Null);
         match method {
             "initialize" => lsp_send(&format!(
-                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"capabilities\":{{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true}}}}}}"
+                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"capabilities\":{{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"completionProvider\":{{}},\"definitionProvider\":true}}}}}}"
             )),
             "textDocument/didOpen" => {
                 let td = msg.get("params").and_then(|p| p.get("textDocument"));
@@ -1191,6 +1277,38 @@ fn lsp() -> ExitCode {
                 let result = docs
                     .get(uri)
                     .and_then(|s| hover_json(s, line, character))
+                    .unwrap_or_else(|| "null".to_string());
+                lsp_send(&format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{result}}}"));
+            }
+            "textDocument/completion" => {
+                let uri = msg
+                    .get("params")
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|t| t.get("uri"))
+                    .and_then(|u| u.as_str())
+                    .unwrap_or("");
+                let items = docs
+                    .get(uri)
+                    .map(|s| completion_json(s))
+                    .unwrap_or_else(|| "[]".to_string());
+                lsp_send(&format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{items}}}"));
+            }
+            "textDocument/definition" => {
+                let params = msg.get("params");
+                let uri = params
+                    .and_then(|p| p.get("textDocument"))
+                    .and_then(|t| t.get("uri"))
+                    .and_then(|u| u.as_str())
+                    .unwrap_or("");
+                let pos = params.and_then(|p| p.get("position"));
+                let line = pos.and_then(|p| p.get("line")).and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let character = pos
+                    .and_then(|p| p.get("character"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0) as usize;
+                let result = docs
+                    .get(uri)
+                    .and_then(|s| definition_json(s, uri, line, character))
                     .unwrap_or_else(|| "null".to_string());
                 lsp_send(&format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{result}}}"));
             }

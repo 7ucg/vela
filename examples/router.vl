@@ -1,20 +1,55 @@
 // A minimal Velora router (M5 SDK): routes map a name to a view; navigating to
 // an unknown route falls back to a 404. Views are strings here; in a real app
 // they'd be scene Maps built with the component helpers.
+//
+// On top of the name->view table the router adds two things: route guards (a
+// name->Bool table, a missing entry meaning "allowed") that redirect a blocked
+// route to the login screen, and a parametrized route ("user/:id") matched
+// against a concrete path like "user/42".
 fn routes() {
   { "home": "Home view", "about": "About view", "settings": "Settings view" }
 }
 
-fn navigate(rs, name) {
-  match get(rs, name) {
-    Some(view) => view,
-    None => "404: " + name,
+fn guards() {
+  // missing entry = allowed; "settings" is gated behind auth.
+  { "settings": false }
+}
+
+fn allowed(guards, name) {
+  match get(guards, name) {
+    Some(ok) => ok,
+    None => true,
+  }
+}
+
+fn navigate(rs, guards, name) {
+  if allowed(guards, name) {
+    match get(rs, name) {
+      Some(view) => view,
+      None => "404: " + name,
+    }
+  } else {
+    "redirect: login"
+  }
+}
+
+// Match the "user/:id" pattern against a concrete path, yielding "User <id>".
+fn user_route(path) {
+  let parts = split(path, "/")
+  if len(parts) == 2 && parts[0] == "user" {
+    "User " + parts[1]
+  } else {
+    "404: " + path
   }
 }
 
 fn main() {
   let rs = routes()
-  print(navigate(rs, "home"))
-  print(navigate(rs, "about"))
-  print(navigate(rs, "missing"))
+  let gs = guards()
+  print(navigate(rs, gs, "home"))
+  print(navigate(rs, gs, "about"))
+  print(navigate(rs, gs, "settings"))
+  print(navigate(rs, gs, "missing"))
+  print(user_route("user/42"))
+  print(user_route("ghost/7"))
 }

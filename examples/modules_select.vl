@@ -1,0 +1,7 @@
+// Selective import: `use a.{x}` brings only `twice` into scope. `secret`,
+// defined in the same module but not listed, stays unbound.
+use mathlib.vec.{twice}
+
+fn main() {
+    print(to_str(twice(21)))
+}

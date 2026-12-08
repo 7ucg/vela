@@ -45,6 +45,21 @@ fn lsp_initializes_and_publishes_diagnostics() {
         }
     })));
     input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 5, "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": "file:///m.vl" },
+            "position": { "line": 4, "character": 0 }
+        }
+    })));
+    // Definition of `main`: cursor on the fn name (line 0, within `main`).
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 6, "method": "textDocument/definition",
+        "params": {
+            "textDocument": { "uri": "file:///m.vl" },
+            "position": { "line": 0, "character": 4 }
+        }
+    })));
+    input.push_str(&frame(&serde_json::json!({
         "jsonrpc": "2.0", "id": 2, "method": "shutdown"
     })));
     input.push_str(&frame(&serde_json::json!({
@@ -91,6 +106,20 @@ fn lsp_initializes_and_publishes_diagnostics() {
     assert!(
         out.contains("\"id\":4") && out.contains("fn main()"),
         "no hover result:\n{out}"
+    );
+    // completion reply (id 5): `main` offered as a function (kind 3)
+    assert!(
+        out.contains("\"id\":5")
+            && out.contains("\"label\":\"main\"")
+            && out.contains("\"kind\":3"),
+        "no completion result:\n{out}"
+    );
+    // definition reply (id 6): a Location for our uri resolving `main` to line 0
+    assert!(
+        out.contains("\"id\":6")
+            && out.contains("\"uri\":\"file:///m.vl\"")
+            && out.contains("\"start\":{\"line\":0"),
+        "no definition result:\n{out}"
     );
     // shutdown reply
     assert!(out.contains("\"id\":2"), "no shutdown reply:\n{out}");

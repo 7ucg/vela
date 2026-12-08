@@ -48,10 +48,14 @@ pub fn check(program: &Program) -> Result<(), Vec<TypeError>> {
             // in the compiler's resolver (last wins) — always a bug, never
             // intended. Flag the redefinition. Sound: no valid program defines
             // one function twice.
-            if fns.insert(f.name.clone(), (min, max, sig)).is_some() {
+            if let Some((.., prev)) = fns.insert(f.name.clone(), (min, max, sig, f.span)) {
                 errs.push(TypeError {
-                    span: f.span,
-                    msg: format!("duplicate definition of function `{}`", f.name),
+                    // point at the `fn name(...)` header, not the whole body
+                    span: Span::new(f.span.start, f.body.span.start),
+                    msg: format!(
+                        "duplicate definition of function `{}`; already defined at byte {}",
+                        f.name, prev.start
+                    ),
                 });
             }
         }
@@ -61,7 +65,7 @@ pub fn check(program: &Program) -> Result<(), Vec<TypeError>> {
     // never declares the same name twice in one place. A duplicate type name,
     // repeated enum variant, or repeated parameter is always a bug (the later
     // one silently wins or makes a binding ambiguous).
-    let mut type_names: HashSet<String> = HashSet::new();
+    let mut type_names: HashMap<String, Span> = HashMap::new();
     for item in &program.items {
         match item {
             Item::Fn(f) => {
@@ -76,18 +80,32 @@ pub fn check(program: &Program) -> Result<(), Vec<TypeError>> {
                 }
             }
             Item::Struct(s) => {
-                if !type_names.insert(s.name.clone()) {
+                if let Some(prev) = type_names.insert(s.name.clone(), s.span) {
                     errs.push(TypeError {
-                        span: s.span,
-                        msg: format!("duplicate type definition `{}`", s.name),
+                        // point at the `struct Name` header, not every field
+                        span: Span::new(
+                            s.span.start,
+                            s.fields.first().map_or(s.span.end, |f| f.span.start),
+                        ),
+                        msg: format!(
+                            "duplicate type definition `{}` (already defined at byte {})",
+                            s.name, prev.start
+                        ),
                     });
                 }
             }
             Item::Enum(e) => {
-                if !type_names.insert(e.name.clone()) {
+                if let Some(prev) = type_names.insert(e.name.clone(), e.span) {
                     errs.push(TypeError {
-                        span: e.span,
-                        msg: format!("duplicate type definition `{}`", e.name),
+                        // point at the `enum Name` header, not every variant
+                        span: Span::new(
+                            e.span.start,
+                            e.variants.first().map_or(e.span.end, |v| v.span.start),
+                        ),
+                        msg: format!(
+                            "duplicate type definition `{}` (already defined at byte {})",
+                            e.name, prev.start
+                        ),
                     });
                 }
                 let mut vseen = HashSet::new();
@@ -263,8 +281,8 @@ fn collect_expr(e: &Expr, out: &mut HashSet<String>) {
 
 // ---- pass 2: check call arities ----
 
-// name -> (min positional args, max positional args, rendered signature)
-type Fns = HashMap<String, (usize, usize, String)>;
+// name -> (min positional args, max positional args, rendered signature, def span)
+type Fns = HashMap<String, (usize, usize, String, Span)>;
 
 fn check_block(b: &Block, fns: &Fns, bound: &HashSet<String>, errs: &mut Vec<TypeError>) {
     for s in &b.stmts {
@@ -305,7 +323,7 @@ fn check_expr(e: &Expr, fns: &Fns, bound: &HashSet<String>, errs: &mut Vec<TypeE
         if let Expr::Ident(name, _) = callee.as_ref() {
             let positional = args.iter().all(|a| a.name.is_none());
             if positional && !bound.contains(name) {
-                if let Some((min, max, sig)) = fns.get(name) {
+                if let Some((min, max, sig, _)) = fns.get(name) {
                     let n = args.len();
                     if n < *min || n > *max {
                         let want = if min == max {
@@ -920,6 +938,41 @@ mod tests {
             "fn f() { 1 }\nfn g() { 2 }\nfn main() { f() + g() }"
         ))
         .is_ok());
+    }
+
+    #[test]
+    fn duplicate_fn_error_points_at_header_and_cites_first() {
+        let src = "fn f() { 1 }\nfn f() { 2 }\nfn main() { f() }";
+        let errs = check(&parse(src)).unwrap_err();
+        let e = errs
+            .iter()
+            .find(|e| e.msg.contains("duplicate definition of function `f`"))
+            .expect("duplicate-fn error");
+        // message cites where `f` was first defined
+        assert!(e.msg.contains("already defined at byte"), "got: {}", e.msg);
+        // span is the `fn f() ` header of the *second* definition, not its body
+        let (s, t) = (e.span.start as usize, e.span.end as usize);
+        assert!(t <= src.len(), "span in-bounds");
+        let text = &src[s..t];
+        assert!(text.starts_with("fn f"), "header span, got: {text:?}");
+        assert!(!text.contains('2'), "body excluded, got: {text:?}");
+    }
+
+    #[test]
+    fn duplicate_type_error_points_at_header_and_cites_first() {
+        let src = "struct P { x: Int }\nstruct P { y: Int }\nfn main() { 0 }";
+        let errs = check(&parse(src)).unwrap_err();
+        let e = errs
+            .iter()
+            .find(|e| e.msg.contains("duplicate type definition `P`"))
+            .expect("duplicate-type error");
+        assert!(e.msg.contains("already defined at byte"), "got: {}", e.msg);
+        // span is the `struct P {` header of the second decl, not its fields
+        let (s, t) = (e.span.start as usize, e.span.end as usize);
+        assert!(t <= src.len(), "span in-bounds");
+        let text = &src[s..t];
+        assert!(text.starts_with("struct P"), "header span, got: {text:?}");
+        assert!(!text.contains('y'), "fields excluded, got: {text:?}");
     }
 
     #[test]
