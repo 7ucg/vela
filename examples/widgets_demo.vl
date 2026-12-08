@@ -22,6 +22,8 @@ fn main() {
   let bg = token("bg")
   let name = join(recall("name", []), "")
   let greeting = if len(name) > 0 { join(["hi, ", name], "") } else { "type your name below" }
+  let vol = recall("vol", 0.5)
+  let pct = to_str(to_int(vol * 100.0))
 
   let scene = {
     "type": "col", "pad": 44, "gap": 28, "color": hex_color(bg),
@@ -37,6 +39,14 @@ fn main() {
       },
       { "type": "text", "color": color_token("text"), "content": greeting, "w": 560, "h": 40 },
       text_input("name", "click, then type…", 624, 84),
+      // a drag slider with a live percentage readout
+      {
+        "type": "row", "gap": 20, "cross": "center",
+        "children": [
+          slider("vol", 520, 40),
+          { "type": "text", "color": color_token("text"), "content": join([pct, "%"], ""), "w": 84, "h": 36 }
+        ]
+      },
       // a bordered box with its label centered on both axes (engine alignment)
       {
         "type": "col", "w": 624, "h": 120, "radius": 14,

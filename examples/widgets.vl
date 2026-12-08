@@ -157,3 +157,29 @@ fn checkbox(id, label, w, h) {
     "children": [ { "type": "text", "color": color_token("text"), "content": join([mark, label], ""), "w": w - 32, "h": h - 32 } ]
   }
 }
+
+// A drag slider holding a value in 0..1 under `id`. Dragging anywhere on it
+// adjusts the value by the pointer's horizontal motion (relative deltas, so the
+// widget needs no knowledge of its own absolute position). Read the value with
+// recall(id, 0.5). Renders a track with an accent fill proportional to the value.
+fn slider(id, w, h) {
+  let v = recall(id, 0.5)
+  if pressing(id) {
+    let mx = mouse()["x"]
+    let last = recall("slider_lastx", mx)
+    let dv = to_float(mx - last) / to_float(w)
+    remember(id, clamp(v + dv, 0.0, 1.0))
+  }
+  // track the pointer x every frame so a drag's first delta is ~0 (no jump)
+  remember("slider_lastx", mouse()["x"])
+  let val = recall(id, 0.5)
+  // fill width: at least h (a round knob) so the handle is always visible
+  let fw = clamp(val * to_float(w), to_float(h), to_float(w))
+  {
+    "type": "col", "id": id, "w": w, "h": h, "radius": h / 2,
+    "color": color_token("field"), "main": "center",
+    "children": [
+      { "type": "col", "w": fw, "h": h, "radius": h / 2, "color": color_token("accent") }
+    ]
+  }
+}
