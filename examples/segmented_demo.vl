@@ -1,0 +1,35 @@
+// A segmented-button demo: a single connected pill, one option selected at a
+// time. Built on segmented.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/segmented_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use segmented
+
+fn main() {
+  set_theme(dark_theme())
+
+  let opts = ["Day", "Week", "Month"]
+  let n = len(opts)
+
+  // select whichever segment was clicked last frame
+  let hit = recall("ui_click", "")
+  let i = 0
+  while i < n {
+    if hit == seg_cell("view", i) { remember("view", i) }
+    i = i + 1
+  }
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 28, "color": color_token("bg"), "w": 520, "h": 320,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Segmented", "w": 420, "h": 48 },
+      segmented("view", opts, 360),
+      { "type": "text", "color": color_token("text"),
+        "content": join(["showing: ", opts[seg_value("view")]], ""), "w": 420, "h": 28 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

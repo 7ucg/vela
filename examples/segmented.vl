@@ -1,0 +1,45 @@
+// segmented.vl — a segmented button (Flutter's SegmentedButton), in pure Vela.
+// A single connected pill split into N options; tapping one selects it (single
+// choice), the selected segment filling with the accent color.
+//
+// Built on widgets.vl's hit-routing: each segment carries id "<id>:<i>" and the
+// selection is stored under `id` as the chosen index. Wire taps in the program:
+//   let hit = recall("ui_click", "")
+//   ... if hit == seg_cell(id, i) { remember(id, i) }
+// Call per frame. For a tabbed body use uitabs.vl instead.
+
+use uitheme
+
+// The id of segment `i` within group `id`.
+fn seg_cell(id, i) { join([id, ":", to_str(i)], "") }
+
+// Which segment index is selected (default 0).
+fn seg_value(id) { recall(id, 0) }
+
+// A segmented control `w` wide over `labels`. Equal-width cells; the one at the
+// stored index fills with accent, the rest sit on the field color.
+fn segmented(id, labels, w) {
+  let n = len(labels)
+  let sel = recall(id, 0)
+  let cw = w / n
+
+  let cells = []
+  let i = 0
+  while i < n {
+    let on = i == sel
+    let bg = if on { token("accent") }
+             else { if hovering(seg_cell(id, i)) { token("field_hi") } else { token("field") } }
+    let tc = if on { "#ffffff" } else { token("text") }
+    push(cells, {
+      "type": "row", "id": seg_cell(id, i), "w": cw, "h": 44, "pad": 10,
+      "main": "center", "cross": "center", "color": hex_color(bg),
+      "children": [
+        { "type": "text", "color": hex_color(tc), "content": labels[i], "w": cw - 20, "h": 20 }
+      ]
+    })
+    i = i + 1
+  }
+
+  // one rounded, clipped shell so the segments read as a single connected pill
+  { "type": "row", "w": w, "h": 44, "radius": 22, "clip": true, "children": cells }
+}
