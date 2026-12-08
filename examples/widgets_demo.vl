@@ -26,8 +26,8 @@ fn main() {
   let scene = {
     "type": "col", "pad": 44, "gap": 28, "color": hex_color(bg),
     "children": [
-      { "type": "text", "content": "Velora Widgets", "w": 560, "h": 64 },
-      { "type": "text", "content": join(["count: ", to_str(count)], ""), "w": 560, "h": 40 },
+      { "type": "text", "color": color_token("text"), "content": "Velora Widgets", "w": 560, "h": 64 },
+      { "type": "text", "color": color_token("text"), "content": join(["count: ", to_str(count)], ""), "w": 560, "h": 40 },
       {
         "type": "row", "gap": 24,
         "children": [
@@ -35,14 +35,14 @@ fn main() {
           checkbox("dark", "dark mode", 320, 96)
         ]
       },
-      { "type": "text", "content": greeting, "w": 560, "h": 40 },
+      { "type": "text", "color": color_token("text"), "content": greeting, "w": 560, "h": 40 },
       text_input("name", "click, then type…", 624, 84),
       // a bordered box with its label centered on both axes (engine alignment)
       {
         "type": "col", "w": 624, "h": 120, "radius": 14,
         "color": color_token("field"), "border": token("border"),
         "main": "center", "cross": "center",
-        "children": [ { "type": "text", "content": "centered", "w": 180, "h": 36 } ]
+        "children": [ { "type": "text", "color": color_token("text"), "content": "centered", "w": 180, "h": 36 } ]
       },
       // flex widths (1 / 2 / 1) + cross:stretch heights: the cells have no
       // pinned height, so stretch is what makes them fill the 56px row.

@@ -117,13 +117,15 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
                 w: tw,
                 h: th,
                 content,
+                color,
             } => {
                 // one quad per lit glyph pixel — the SAME rects the CPU
                 // rasterizer fills, so text is byte-exact (see text_pixels).
+                let c = col(color.unwrap_or([200, 200, 210, 255]));
                 for p in text_pixels(content, *x, *y, *tw, *th) {
                     v.push(Inst {
                         rect: bounds(p.x, p.y, p.w, p.h, w, h, clip),
-                        color: col([200, 200, 210, 255]),
+                        color: c,
                     });
                 }
             }

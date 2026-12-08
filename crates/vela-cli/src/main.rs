@@ -680,7 +680,7 @@ function painter(ctx) {
           ctx.beginPath();
           ctx.rect(c.x, c.y, c.w, c.h); // clip to the box, like the engine
           ctx.clip();
-          ctx.fillStyle = "rgb(200,200,210)";
+          ctx.fillStyle = c.color ? rgba(c.color) : "rgb(200,200,210)";
           ctx.font = `${Math.floor(c.h)}px ui-monospace, monospace`;
           ctx.textBaseline = "middle";
           ctx.fillText(c.content, c.x, c.y + c.h / 2);

@@ -1083,7 +1083,11 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
             };
             let w = as_f32(&map_field(v, "w").ok_or("text node needs \"w\"")?)?;
             let h = as_f32(&map_field(v, "h").ok_or("text node needs \"h\"")?)?;
-            Ok(Node::text(content, w, h))
+            // optional "color": [r, g, b, a] glyph color
+            match map_field(v, "color") {
+                Some(c) => Ok(Node::text_colored(content, w, h, to_color(&c)?)),
+                None => Ok(Node::text(content, w, h)),
+            }
         }
         "image" => {
             let w = as_f32(&map_field(v, "w").ok_or("image node needs \"w\"")?)? as u32;
@@ -1340,14 +1344,24 @@ fn cmd_to_value(c: &velora_engine::DrawCmd) -> Value {
             w,
             h,
             content,
-        } => Value::map(vec![
-            (Value::str("cmd"), Value::str("text")),
-            (Value::str("x"), Value::Float(*x as f64)),
-            (Value::str("y"), Value::Float(*y as f64)),
-            (Value::str("w"), Value::Float(*w as f64)),
-            (Value::str("h"), Value::Float(*h as f64)),
-            (Value::str("content"), Value::str(content.clone())),
-        ]),
+            color,
+        } => {
+            let mut m = vec![
+                (Value::str("cmd"), Value::str("text")),
+                (Value::str("x"), Value::Float(*x as f64)),
+                (Value::str("y"), Value::Float(*y as f64)),
+                (Value::str("w"), Value::Float(*w as f64)),
+                (Value::str("h"), Value::Float(*h as f64)),
+                (Value::str("content"), Value::str(content.clone())),
+            ];
+            if let Some(c) = color {
+                m.push((
+                    Value::str("color"),
+                    Value::list(c.iter().map(|b| Value::Int(*b as i64)).collect()),
+                ));
+            }
+            Value::map(m)
+        }
         DrawCmd::PushClip { rect } => Value::map(vec![
             (Value::str("cmd"), Value::str("push_clip")),
             (Value::str("x"), Value::Float(rect.x as f64)),

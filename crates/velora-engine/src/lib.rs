@@ -98,7 +98,13 @@ pub enum Node {
         children: Vec<Node>,
     },
     /// A leaf with an intrinsic size (no font shaping yet — size is given).
-    Text { content: String, w: f32, h: f32 },
+    /// `color` is the glyph color; `None` lets the backend use its default.
+    Text {
+        content: String,
+        w: f32,
+        h: f32,
+        color: Option<Color>,
+    },
     /// A raw-RGBA image leaf, `w*h` pixels (`rgba.len() == w*h*4`), blitted 1:1.
     Image { w: u32, h: u32, rgba: Vec<u8> },
 }
@@ -109,6 +115,16 @@ impl Node {
             content: content.into(),
             w,
             h,
+            color: None,
+        }
+    }
+    /// A text leaf with an explicit glyph color.
+    pub fn text_colored(content: impl Into<String>, w: f32, h: f32, color: Color) -> Node {
+        Node::Text {
+            content: content.into(),
+            w,
+            h,
+            color: Some(color),
         }
     }
     pub fn image(w: u32, h: u32, rgba: Vec<u8>) -> Node {
@@ -159,6 +175,8 @@ pub enum DrawCmd {
         w: f32,
         h: f32,
         content: String,
+        /// Glyph color; `None` means the backend's default text color.
+        color: Option<Color>,
     },
     /// Blit a raw-RGBA image 1:1 at `(x, y)`.
     Image {
@@ -360,12 +378,18 @@ fn place(
     out: &mut Vec<DrawCmd>,
 ) {
     match node {
-        Node::Text { content, w, h } => out.push(DrawCmd::Text {
+        Node::Text {
+            content,
+            w,
+            h,
+            color,
+        } => out.push(DrawCmd::Text {
             x,
             y,
             w: *w,
             h: *h,
             content: content.clone(),
+            color: *color,
         }),
         Node::Image { w, h, rgba } => out.push(DrawCmd::Image {
             x,
@@ -739,9 +763,11 @@ pub fn rasterize(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Pixmap {
                 w: tw,
                 h: th,
                 content,
+                color,
             } => {
+                let c = color.unwrap_or([200, 200, 210, 255]);
                 for p in text_pixels(content, *x, *y, *tw, *th) {
-                    fill_rect(&mut pm, p.x, p.y, p.w, p.h, [200, 200, 210, 255], clip);
+                    fill_rect(&mut pm, p.x, p.y, p.w, p.h, c, clip);
                 }
             }
             DrawCmd::Image {
@@ -1109,14 +1135,16 @@ mod tests {
                     y: 0.0,
                     w: 10.0,
                     h: 10.0,
-                    content: "a".into()
+                    content: "a".into(),
+                    color: None,
                 },
                 DrawCmd::Text {
                     x: 15.0,
                     y: 0.0,
                     w: 20.0,
                     h: 10.0,
-                    content: "b".into()
+                    content: "b".into(),
+                    color: None,
                 },
             ]
         );
@@ -1189,7 +1217,8 @@ mod tests {
                 y: 12.0,
                 w: 10.0,
                 h: 12.0,
-                content: "b".into()
+                content: "b".into(),
+                color: None,
             }
         );
     }
@@ -1224,7 +1253,8 @@ mod tests {
                 y: 53.0,
                 w: 10.0,
                 h: 10.0,
-                content: "x".into()
+                content: "x".into(),
+                color: None,
             }
         );
     }
@@ -1553,7 +1583,8 @@ mod tests {
                 y: 2.0,
                 w: 4.0,
                 h: 4.0,
-                content: "x".into()
+                content: "x".into(),
+                color: None,
             }
         );
     }
@@ -1650,6 +1681,21 @@ mod tests {
         );
         assert_eq!(fills[1], rect(40.0, 0.0, 15.0, 10.0), "flex 1 → 1/4 of 60");
         assert_eq!(fills[2], rect(55.0, 0.0, 45.0, 10.0), "flex 3 → 3/4 of 60");
+    }
+
+    #[test]
+    fn text_carries_its_color_or_none() {
+        let green = [0, 200, 0, 255];
+        let cmds = layout(&Node::text_colored("x", 8.0, 8.0, green));
+        assert!(
+            matches!(cmds[0], DrawCmd::Text { color: Some(c), .. } if c == green),
+            "colored text keeps its color in the draw command"
+        );
+        let plain = layout(&Node::text("x", 8.0, 8.0));
+        assert!(
+            matches!(plain[0], DrawCmd::Text { color: None, .. }),
+            "plain text leaves color to the backend default"
+        );
     }
 
     #[test]

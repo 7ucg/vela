@@ -8,16 +8,15 @@
 //
 // Tokens: bg (page), surface / surface_hi / surface_lo (a control at rest /
 // hover / press), field / field_hi (an input at rest / focused), accent
-// (primary), border (an [w,r,g,b,a] outline list), radius (corner px), pad
-// (control padding px). Text color isn't a token yet — the engine's Text command
-// carries no color (a later engine unit).
+// (primary), text (glyph color), border (an [w,r,g,b,a] outline list), radius
+// (corner px), pad (control padding px).
 
 fn dark_theme() {
   {
     "bg": "#12121a", "surface": "#2c3a60", "surface_hi": "#3a4a78",
     "surface_lo": "#1b2440", "field": "#141722", "field_hi": "#20263c",
     "accent": "#5a7cff", "border": [2, 42, 47, 64, 255],
-    "radius": 14, "pad": 18
+    "text": "#e6e8f0", "radius": 14, "pad": 18
   }
 }
 
@@ -26,7 +25,7 @@ fn light_theme() {
     "bg": "#eef1f8", "surface": "#d4dcf0", "surface_hi": "#c2cdeb",
     "surface_lo": "#aeb9dc", "field": "#ffffff", "field_hi": "#eaf0ff",
     "accent": "#3a5cff", "border": [2, 160, 168, 190, 255],
-    "radius": 14, "pad": 18
+    "text": "#1a1d2a", "radius": 14, "pad": 18
   }
 }
 
