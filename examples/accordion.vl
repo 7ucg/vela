@@ -1,0 +1,52 @@
+// accordion.vl — an accordion group (several ExpansionTiles with one open at a
+// time), in pure Vela. Clicking a header opens that panel and closes the others;
+// clicking the open one closes it. Distinct from expansion.vl, which is a single
+// standalone tile.
+//
+// Built on widgets.vl's hit-routing. The open index lives under "<id>.open"
+// (-1 = none). Header i carries id "<id>:h<i>". Drive with accordion_route().
+// Call per frame.
+
+use uitheme
+use widgets
+
+fn acc_head_id(id, i) { join([id, ":h", to_str(i)], "") }
+fn acc_open(id) { recall(join([id, ".open"], ""), 0 - 1) }
+
+// Per-frame routing: open the clicked panel (or close it if already open).
+fn accordion_route(id, titles) {
+  let open = acc_open(id)
+  let i = 0
+  while i < len(titles) {
+    if clicked(acc_head_id(id, i)) {
+      remember(join([id, ".open"], ""), if open == i { 0 - 1 } else { i })
+    }
+    i = i + 1
+  }
+}
+
+// The stacked panels. `titles` / `bodies` are parallel lists; `w` wide.
+fn accordion(id, titles, bodies, w) {
+  let open = acc_open(id)
+  let panels = []
+  let i = 0
+  while i < len(titles) {
+    let is_open = i == open
+    let chev = if is_open { "▾" } else { "▸" }
+    let hbg = if is_open { token("surface_hi") } else { if hovering(acc_head_id(id, i)) { token("field_hi") } else { token("field") } }
+    let kids = [
+      { "type": "row", "id": acc_head_id(id, i), "w": w, "h": 46, "pad": 16, "cross": "center", "color": hex_color(hbg),
+        "children": [
+          { "type": "text", "color": color_token("text"), "content": titles[i], "w": w - 64, "h": 20 },
+          { "type": "text", "color": hex_color(token("line")), "content": chev, "w": 18, "h": 20 }
+        ] }
+    ]
+    if is_open {
+      push(kids, { "type": "col", "w": w, "pad": 16, "color": hex_color(token("surface_lo")),
+        "children": [ { "type": "text", "color": color_token("text"), "content": bodies[i], "w": w - 32, "h": 22 } ] })
+    }
+    push(panels, { "type": "col", "w": w, "radius": 10, "clip": true, "border": [1, 255, 255, 255, 22], "children": kids })
+    i = i + 1
+  }
+  { "type": "col", "w": w, "gap": 10, "children": panels }
+}
