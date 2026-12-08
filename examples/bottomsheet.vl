@@ -1,0 +1,52 @@
+// bottomsheet.vl — a modal bottom sheet (Flutter's showModalBottomSheet), in
+// pure Vela. A dimmed scrim over the page with a rounded panel that slides up
+// from the bottom edge, carrying a drag-handle and any body content.
+//
+// Built on widgets.vl's hit-routing and anim.vl's easing. Place the returned
+// node LAST in your page-level stack so it covers everything. Drive it with:
+//   if clicked("open")        { sheet_open("sheet") }
+//   if clicked("sheet.scrim") { sheet_close("sheet") }   // tap outside to close
+// Call per frame.
+
+use uitheme
+use anim
+
+// Open the sheet `id` and start its rise animation.
+fn sheet_open(id) {
+  remember(id, true)
+  reset(id)
+}
+
+// Close the sheet `id`.
+fn sheet_close(id) { remember(id, false) }
+
+// Is sheet `id` open?
+fn sheet_is_open(id) { recall(id, false) }
+
+// The overlay for sheet `id`: scrim + a `sheet_h`-tall panel holding `body`,
+// sized to cover a `w`×`h` page. Renders nothing while closed.
+// shortcut: close is instant (no exit slide); add a closing-phase timer like
+// toast.vl if an exit animation is needed.
+fn bottom_sheet(id, body, w, h, sheet_h) {
+  if recall(id, false) {
+    let t = anim(id, 14)
+    let dy = lerp(sheet_h, 0, ease_out(t)) // slide from fully below → resting
+    let handle = { "type": "col", "w": 44, "h": 5, "radius": 3,
+      "color": hex_color(token("field_hi")) }
+    {
+      "type": "stack", "w": w, "h": h, "main": "end", "cross": "center",
+      "children": [
+        // dimmed scrim — tapping it closes the sheet
+        { "type": "col", "id": join([id, ".scrim"], ""), "w": w, "h": h, "color": [0, 0, 0, 140] },
+        // the panel, pinned to the bottom and slid up by `dy`
+        {
+          "type": "col", "w": w, "h": sheet_h, "pad": 24, "gap": 16, "radius": 24,
+          "offset": [0, dy], "cross": "center", "color": hex_color(token("field")),
+          "children": [ handle, body ]
+        }
+      ]
+    }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}

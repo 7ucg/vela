@@ -1,0 +1,43 @@
+// A bottom-sheet demo: a button opens a modal sheet that slides up from the
+// bottom; tap the dimmed scrim to close. Built on bottomsheet.vl + widgets.vl.
+//   vela build --target web examples/bottomsheet_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use bottomsheet
+
+fn main() {
+  set_theme(dark_theme())
+
+  // routing: open on the button, close on a scrim tap
+  if clicked("open") { sheet_open("sheet") }
+  if clicked("sheet.scrim") { sheet_close("sheet") }
+
+  let w = 480
+  let h = 440
+
+  let page = {
+    "type": "col", "pad": 44, "gap": 24, "color": color_token("bg"), "w": w, "h": h,
+    "main": "center", "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Bottom Sheet", "w": 400, "h": 44 },
+      button("open", "Show sheet", 200, 52)
+    ]
+  }
+
+  let body = {
+    "type": "col", "w": w - 48, "gap": 12, "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Share to…", "w": 300, "h": 30 },
+      { "type": "text", "color": color_token("text"),
+        "content": "Tap the dim area to dismiss.", "w": 360, "h": 24 }
+    ]
+  }
+
+  let scene = {
+    "type": "stack", "w": w, "h": h,
+    "children": [ page, bottom_sheet("sheet", body, w, h, 200) ]
+  }
+  ui_tick(scene)
+  scene
+}
