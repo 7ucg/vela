@@ -1,0 +1,17 @@
+// For `vela tree`: a program whose `main` RETURNS a scene Map (no printing).
+// `vela tree examples/tree_main.vl` dumps the node tree without a rasterizer.
+fn card(title, body) {
+  {
+    "type": "col",
+    "w": 160,
+    "h": 60,
+    "children": [
+      { "type": "text", "content": title, "w": 140, "h": 18 },
+      { "type": "text", "content": body, "w": 140, "h": 14 }
+    ]
+  }
+}
+
+fn main() {
+  card("Title", "Body")
+}

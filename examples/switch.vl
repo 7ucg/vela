@@ -1,0 +1,32 @@
+// Velora switch component (M5 SDK): an on/off toggle. The track color reflects
+// state; the thumb slides to the right when on (via offset). scene Map -> layout.
+fn toggle(on) {
+  let track = if on { hex_color("#9aa0ff") } else { hex_color("#3a3d4a") }
+  let thumb_x = if on { 20 } else { 0 }
+  {
+    "type": "row",
+    "w": 40,
+    "h": 20,
+    "radius": 10,
+    "color": track,
+    "children": [
+      {
+        "type": "row",
+        "w": 20,
+        "h": 20,
+        "radius": 10,
+        "color": hex_color("#ffffff"),
+        "offset": [thumb_x, 0],
+        "children": []
+      }
+    ]
+  }
+}
+
+fn main() {
+  let off = layout(toggle(false))
+  let on = layout(toggle(true))
+  // track color's red channel + thumb x: off = muted track, thumb left
+  print("off", off[0]["color"][0], off[1]["x"])
+  print("on", on[0]["color"][0], on[1]["x"])
+}

@@ -1,0 +1,10 @@
+// A Vela program that runs in the browser via vela-wasm (print + to_str only;
+// the full stdlib on wasm is the next M3 step).
+fn greet(n) {
+  print("fib-ish", to_str(n * n + 1))
+}
+
+fn main() {
+  print("hello from wasm")
+  greet(7)
+}

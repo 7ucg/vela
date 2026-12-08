@@ -1,0 +1,31 @@
+// Velora list component (M5 SDK): a vertical list of text items inside a padded
+// card. Counterpart to tabs.vl — built as a scene Map the `layout` native turns
+// into draw commands. The SDK is written in Vela.
+fn item(label) {
+  { "type": "row", "pad": 4, "children": [{ "type": "text", "content": label, "w": 120, "h": 14 }] }
+}
+
+fn list(labels) {
+  let kids = []
+  let i = 0
+  while i < len(labels) {
+    push(kids, item(labels[i]))
+    i = i + 1
+  }
+  {
+    "type": "col",
+    "gap": 4,
+    "pad": 8,
+    "radius": 6,
+    "color": [28, 30, 42, 255],
+    "children": kids
+  }
+}
+
+fn main() {
+  let ui = list(["Alpha", "Beta", "Gamma"])
+  let cmds = layout(ui)
+  print("cmds", len(cmds))         // card fill + one text per item
+  print("card", cmds[0]["cmd"])    // the surrounding card is a rounded fill
+  print("items", len(cmds) - 1)    // the rest are the item texts
+}

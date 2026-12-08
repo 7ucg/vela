@@ -1,0 +1,32 @@
+// Velora progress bar (M5 SDK): a track with a filled portion sized by percent.
+// Both are pinned, rounded boxes; the fill's width is pct% of the track. scene
+// Map -> layout.
+fn progress(pct) {
+  let track_w = 100
+  let bar_h = 8
+  let fill_w = track_w * pct / 100
+  {
+    "type": "row",
+    "w": track_w,
+    "h": bar_h,
+    "radius": 4,
+    "color": hex_color("#2c2e3a"),
+    "children": [
+      {
+        "type": "row",
+        "w": fill_w,
+        "h": bar_h,
+        "radius": 4,
+        "color": hex_color("#9aa0ff"),
+        "children": []
+      }
+    ]
+  }
+}
+
+fn main() {
+  let cmds = layout(progress(60))
+  print("cmds", len(cmds))        // track fill + filled portion
+  print("track", cmds[0]["w"])    // pinned 100-wide track
+  print("fill", cmds[1]["w"])     // 60% -> 60 wide
+}

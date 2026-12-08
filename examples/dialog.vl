@@ -1,0 +1,33 @@
+// Velora dialog component (M5 SDK): a dialog box centered over a semi-transparent
+// backdrop. Centering uses pinned w/h + an offset computed in Vela. scene Map ->
+// layout.
+fn dialog(title) {
+  let bw = 200
+  let bh = 120
+  let dw = 100
+  let dh = 60
+  {
+    "type": "col",
+    "w": bw,
+    "h": bh,
+    "color": [0, 0, 0, 128],
+    "children": [
+      {
+        "type": "col",
+        "w": dw,
+        "h": dh,
+        "radius": 8,
+        "color": hex_color("#1c1e2a"),
+        "offset": [(bw - dw) / 2, (bh - dh) / 2],
+        "children": [{ "type": "text", "content": title, "w": 80, "h": 16 }]
+      }
+    ]
+  }
+}
+
+fn main() {
+  let cmds = layout(dialog("Confirm"))
+  print("cmds", len(cmds))                                   // backdrop + dialog + title
+  print("backdrop", cmds[0]["cmd"], cmds[0]["color"][3])      // flat fill, alpha 128
+  print("dialog", cmds[1]["cmd"], cmds[1]["x"], cmds[1]["y"]) // centered at 50,30
+}

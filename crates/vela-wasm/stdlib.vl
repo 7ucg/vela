@@ -1,0 +1,16 @@
+// Exercises the pure stdlib on wasm: range/len/strings/lists/math — no host caps.
+fn main() {
+  let xs = range(1, 6)
+  print("range:", to_str(xs))
+  print("len:", to_str(len(xs)))
+  print("sum:", to_str(sum(xs)))
+  print("reversed:", to_str(reverse(xs)))
+
+  let s = "Vela, in the Browser"
+  print("upper:", upper(s))
+  print("split:", to_str(split(s, ", ")))
+  print("contains world:", to_str(contains(lower(s), "browser")))
+
+  print("sqrt 2:", to_str(sqrt(2)))
+  print("pow 2^10:", to_str(pow(2, 10)))
+}

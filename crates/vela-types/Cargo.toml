@@ -1,0 +1,11 @@
+[package]
+name = "vela-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vela-ast = { path = "../vela-ast" }
+
+[dev-dependencies]
+vela-parser = { path = "../vela-parser" }

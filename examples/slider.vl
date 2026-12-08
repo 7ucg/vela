@@ -1,0 +1,33 @@
+// Velora slider component (M5 SDK): a horizontal track with a thumb positioned
+// by percent. The thumb slides along the track via `offset`; sizes are pinned
+// with w/h; colors come through hex_color. scene Map -> layout.
+fn slider(pct) {
+  let track_w = 100
+  let thumb = 12
+  let x = (track_w - thumb) * pct / 100
+  {
+    "type": "row",
+    "w": track_w,
+    "h": thumb,
+    "radius": 6,
+    "color": hex_color("#2c2e3a"),
+    "children": [
+      {
+        "type": "row",
+        "w": thumb,
+        "h": thumb,
+        "radius": 6,
+        "color": hex_color("#9aa0ff"),
+        "offset": [x, 0],
+        "children": []
+      }
+    ]
+  }
+}
+
+fn main() {
+  let cmds = layout(slider(25))
+  print("cmds", len(cmds))                       // track fill + thumb fill
+  print("track", cmds[0]["cmd"], cmds[0]["w"])    // pinned 100-wide track
+  print("thumb", cmds[1]["cmd"], cmds[1]["x"])    // thumb at 25% -> x = 22
+}

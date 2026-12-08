@@ -1,0 +1,9 @@
+[package]
+name = "vela-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vela-ast = { path = "../vela-ast" }
+vela-lexer = { path = "../vela-lexer" }

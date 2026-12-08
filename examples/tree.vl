@@ -1,0 +1,19 @@
+// Devtools: `scene_tree` dumps a scene Map as an indented node tree (type,
+// pinned w×h, text content) — a headless inspector, no rasterizer.
+fn main() {
+  let scene = {
+    "type": "col",
+    "w": 160,
+    "h": 80,
+    "children": [
+      { "type": "text", "content": "Title", "w": 140, "h": 18 },
+      {
+        "type": "row",
+        "w": 140,
+        "h": 40,
+        "children": [{ "type": "text", "content": "Body", "w": 120, "h": 14 }]
+      }
+    ]
+  }
+  print(scene_tree(scene))
+}

@@ -1,0 +1,12 @@
+// Deliberately fails: runtime errors carry a call-stack trace.
+fn inner(n) {
+  n / 0
+}
+
+fn outer() {
+  inner(5)
+}
+
+fn main() {
+  outer()
+}

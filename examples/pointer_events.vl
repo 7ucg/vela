@@ -1,0 +1,33 @@
+// Velora pointer events (M5): `hit_test` gives the node under a point;
+// `pointer_events(old, new)` turns a hover change into DOM-ordered enter/leave
+// events (leaves deepest-first, enters shallowest-first, shared ancestors
+// untouched). The router core is stateless — the program holds its own hover.
+fn ui() {
+  { "type": "col", "pad": 2, "children": [
+    { "type": "text", "content": "A", "w": 40, "h": 10 },
+    { "type": "text", "content": "B", "w": 40, "h": 10 }
+  ] }
+}
+
+fn show(evs) {
+  let i = 0
+  while i < len(evs) {
+    let e = evs[i]
+    print(e["kind"], e["path"])
+    i = i + 1
+  }
+}
+
+fn main() {
+  let scene = ui()
+  let out = hit_test(scene, 500, 500)   // outside the scene
+  let a = hit_test(scene, 5, 5)         // over item A -> [0]
+  let b = hit_test(scene, 5, 15)        // over item B -> [1]
+
+  print("--- enter A ---")
+  show(pointer_events(out, a))
+  print("--- A to B ---")
+  show(pointer_events(a, b))
+  print("--- leave ---")
+  show(pointer_events(b, out))
+}

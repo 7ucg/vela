@@ -1,0 +1,12 @@
+[package]
+name = "velavm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vela-bytecode = { path = "../vela-bytecode" }
+
+[dev-dependencies]
+vela-parser = { path = "../vela-parser" }
+vela-compiler = { path = "../vela-compiler" }

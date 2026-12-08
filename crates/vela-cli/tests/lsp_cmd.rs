@@ -1,0 +1,99 @@
+//! `vela lsp` speaks JSON-RPC over stdio with `Content-Length` framing: it
+//! answers `initialize`, publishes lint diagnostics on `didOpen`, and quits on
+//! `exit`. We drive it end to end through a child process.
+
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+
+/// Frame a JSON body the way LSP wants it.
+fn frame(body: &serde_json::Value) -> String {
+    let s = body.to_string();
+    format!("Content-Length: {}\r\n\r\n{}", s.len(), s)
+}
+
+#[test]
+fn lsp_initializes_and_publishes_diagnostics() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vela"))
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn vela lsp");
+
+    // A source with a self-binding lint (`let x = x`).
+    let src = "fn main() {\n  let x = 1\n  let x = x\n  print(x)\n}\n";
+    let mut input = String::new();
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "method": "initialized", "params": {}
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "method": "textDocument/didOpen",
+        "params": { "textDocument": { "uri": "file:///m.vl", "text": src } }
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 3, "method": "textDocument/documentSymbol",
+        "params": { "textDocument": { "uri": "file:///m.vl" } }
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 4, "method": "textDocument/hover",
+        "params": {
+            "textDocument": { "uri": "file:///m.vl" },
+            "position": { "line": 0, "character": 4 }
+        }
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 2, "method": "shutdown"
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "method": "exit"
+    })));
+
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+
+    let mut out = String::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    let status = child.wait().unwrap();
+    assert!(status.success());
+
+    // initialize result with the sync capability
+    assert!(
+        out.contains("\"id\":1") && out.contains("\"textDocumentSync\":1"),
+        "missing initialize result:\n{out}"
+    );
+    // publishDiagnostics carrying the self-binding warning for our uri
+    assert!(
+        out.contains("textDocument/publishDiagnostics"),
+        "no publishDiagnostics:\n{out}"
+    );
+    assert!(out.contains("file:///m.vl"), "wrong uri:\n{out}");
+    assert!(out.contains("\"rule\":\"self-binding\""), "no lint:\n{out}");
+    // documentSymbol reply (id 3): the `main` function, SymbolKind 12
+    assert!(
+        out.contains("\"id\":3")
+            && out.contains("\"name\":\"main\"")
+            && out.contains("\"kind\":12"),
+        "no documentSymbol result:\n{out}"
+    );
+    // hover reply (id 4): the `main` signature as markdown
+    assert!(
+        out.contains("\"id\":4") && out.contains("fn main()"),
+        "no hover result:\n{out}"
+    );
+    // shutdown reply
+    assert!(out.contains("\"id\":2"), "no shutdown reply:\n{out}");
+    // framing present
+    assert!(out.contains("Content-Length:"), "unframed:\n{out}");
+}

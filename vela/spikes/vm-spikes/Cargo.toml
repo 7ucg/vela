@@ -1,0 +1,13 @@
+[package]
+name = "vm-spikes"
+version = "0.1.0"
+edition = "2021"
+
+# Two std-only spikes:
+#   spike_a_values  — VM value representation + RC cost (ADR 0002)
+#   spike_b_hostabi — host/capability ABI suspend/resume (ADR 0003)
+
+[dependencies]
+
+[profile.release]
+opt-level = 3

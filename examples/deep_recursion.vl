@@ -1,0 +1,13 @@
+// Deep recursion: with the old recursive VM each Vela call was a Rust stack
+// frame, so this would overflow. The explicit frame stack handles it.
+fn count_up(n, acc) {
+  if n == 0 {
+    acc
+  } else {
+    count_up(n - 1, acc + 1)
+  }
+}
+
+fn main() {
+  print("depth", count_up(100000, 0))
+}

@@ -1,0 +1,8 @@
+// Wall-clock time + sleep.
+fn main() {
+  let a = now_millis()
+  sleep_ms(1)
+  let b = now_millis()
+  print("positive", a > 0)
+  print("monotonic", b >= a)
+}

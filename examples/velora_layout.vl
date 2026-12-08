@@ -1,0 +1,32 @@
+// Full path from Vela: build a scene description, lay it out with the engine,
+// get back draw commands (positions + sizes). The GPU backend paints these.
+fn text(s, w, h) {
+  { "type": "text", "content": s, "w": w, "h": h }
+}
+
+fn scene(n) {
+  {
+    "type": "col",
+    "gap": 2,
+    "pad": 1,
+    "color": [20, 20, 30, 255],
+    "children": [
+      text("Counter", 70, 10),
+      text(to_str(n), 20, 10),
+    ],
+  }
+}
+
+fn main() {
+  let cmds = layout(scene(7))
+  let i = 0
+  while i < len(cmds) {
+    let c = cmds[i]
+    if c["cmd"] == "fill" {
+      print("fill", c["x"], c["y"], c["w"], c["h"])
+    } else {
+      print("text", c["x"], c["y"], c["content"])
+    }
+    i = i + 1
+  }
+}

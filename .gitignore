@@ -1,0 +1,27 @@
+# Rust build output (spikes and future crates)
+target/
+**/target/
+
+# spike render output
+spikes/**/quad.png
+
+# OS / editor
+.DS_Store
+
+# compiled bytecode artifacts
+*.vlb
+/docs
+NAMING.md
+/prompts
+/vela/docs
+/vela/prompts
+vela/TODO.md
+vela/ROADMAP.md
+ROADMAP.md
+TODO.md
+
+# AI session memory (private, local only)
+.remember/
+
+# machine-specific build config (contains absolute local NDK/toolchain paths)
+spikes/wgpu-mobile/.cargo/config.toml

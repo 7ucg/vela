@@ -1,0 +1,33 @@
+// Velora tabs component (M5 SDK): a horizontal tab bar. The active tab gets the
+// accent fill, the rest a muted one. Built as a scene Map the `layout` native
+// turns into draw commands — the SDK is written in Vela.
+fn tab(label, active) {
+  let color = if active { [154, 160, 255, 255] } else { [40, 44, 60, 255] }
+  {
+    "type": "row",
+    "pad": 6,
+    "radius": 4,
+    "color": color,
+    "children": [{ "type": "text", "content": label, "w": 48, "h": 14 }]
+  }
+}
+
+fn tabs(labels, active) {
+  let kids = []
+  let i = 0
+  while i < len(labels) {
+    push(kids, tab(labels[i], i == active))
+    i = i + 1
+  }
+  { "type": "row", "gap": 6, "children": kids }
+}
+
+fn main() {
+  let bar = tabs(["Home", "Search", "Profile"], 1)
+  let cmds = layout(bar)
+  print("cmds", len(cmds))        // each tab = rounded_fill + text; 3 tabs -> 6
+  print("first", cmds[0]["cmd"])
+  // the active (2nd) tab's fill is cmds[2]; its color is the accent
+  let c = cmds[2]["color"]
+  print("active", c[0], c[1], c[2])
+}

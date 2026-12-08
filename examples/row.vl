@@ -1,0 +1,33 @@
+// Velora component helper (M5 SDK): `row` is the horizontal counterpart to
+// `stack` (vertical col) — it lays its children left-to-right with a gap. The
+// SDK is written in Vela; `layout` turns the scene Map into draw commands.
+fn text(s, w, h) {
+  { "type": "text", "content": s, "w": w, "h": h }
+}
+
+fn button(label) {
+  {
+    "type": "row",
+    "pad": 8,
+    "radius": 6,
+    "color": [154, 160, 255, 255],
+    "children": [text(label, 80, 16)]
+  }
+}
+
+fn row(children) {
+  { "type": "row", "gap": 8, "children": children }
+}
+
+fn main() {
+  let ui = row([button("Back"), button("Next")])
+  let cmds = layout(ui)
+  print("cmds", len(cmds))
+  // the two buttons sit side by side: the second starts to the right of the
+  // first (bigger x), at the same y.
+  let a = cmds[0]
+  let b = cmds[2]
+  print("a-x", a["x"])
+  print("b-x", b["x"])
+  print("same-y", a["y"] == b["y"])
+}

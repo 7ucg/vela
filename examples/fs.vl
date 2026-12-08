@@ -1,0 +1,11 @@
+// Filesystem + environment capabilities.
+fn main() {
+  let path = env("VELA_FS_DEMO") ?? "vela_fs_demo.txt"
+
+  write_file(path, "hello vela")
+  print("exists", file_exists(path))
+
+  // read_file returns Result; `??` unwraps Ok or falls back on Err
+  print("content", read_file(path) ?? "<err>")
+  print("missing", read_file("definitely_not_here_12345.txt") ?? "<err>")
+}

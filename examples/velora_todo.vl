@@ -1,0 +1,74 @@
+// The Velora todo app, headless — the north-star program from ADR 0004.
+// State is a signal holding a list of {text, done} maps; the view is a widget
+// tree rendered to text and re-rendered reactively after each "event".
+enum Widget {
+  Label(Str),
+  Col(List),
+}
+
+fn render_children(cs) {
+  let out = ""
+  let i = 0
+  while i < len(cs) {
+    if i > 0 {
+      out = out + "\n"
+    }
+    out = out + render(cs[i])
+    i = i + 1
+  }
+  out
+}
+
+fn render(w) {
+  match w {
+    Label(s) => s,
+    Col(cs) => render_children(cs),
+  }
+}
+
+fn render_todo(t) {
+  let mark = if t["done"] {
+    "[x] "
+  } else {
+    "[ ] "
+  }
+  Label(mark + t["text"])
+}
+
+fn view(todos) {
+  let rows = []
+  let i = 0
+  while i < len(todos) {
+    push(rows, render_todo(todos[i]))
+    i = i + 1
+  }
+  Col(rows)
+}
+
+// --- "events" that mutate state and trigger a re-render ---
+fn add_item(todos, text) {
+  let list = read(todos)
+  push(list, { "text": text, "done": false })
+  write(todos, list)
+}
+
+fn toggle(todos, idx) {
+  let list = read(todos)
+  let t = list[idx]
+  list[idx] = { "text": t["text"], "done": !t["done"] }
+  write(todos, list)
+}
+
+fn main() {
+  let todos = signal([])
+
+  effect(|| {
+    print("TODOS:")
+    print(render(view(read(todos))))
+    print("---")
+  })
+
+  add_item(todos, "write vela")
+  add_item(todos, "build velora")
+  toggle(todos, 0)
+}

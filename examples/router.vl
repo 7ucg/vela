@@ -1,0 +1,20 @@
+// A minimal Velora router (M5 SDK): routes map a name to a view; navigating to
+// an unknown route falls back to a 404. Views are strings here; in a real app
+// they'd be scene Maps built with the component helpers.
+fn routes() {
+  { "home": "Home view", "about": "About view", "settings": "Settings view" }
+}
+
+fn navigate(rs, name) {
+  match get(rs, name) {
+    Some(view) => view,
+    None => "404: " + name,
+  }
+}
+
+fn main() {
+  let rs = routes()
+  print(navigate(rs, "home"))
+  print(navigate(rs, "about"))
+  print(navigate(rs, "missing"))
+}

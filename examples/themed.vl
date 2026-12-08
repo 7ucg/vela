@@ -1,0 +1,44 @@
+// Velora theme propagation (M5 SDK): a theme is just a Map of tokens; component
+// builders take it and read colors/spacing/radius from it, so one theme styles
+// the whole tree. Hex color tokens go through the `hex_color` native into the
+// rgba lists the `layout` native wants.
+fn theme() {
+  {
+    "surface": hex_color("#1c1e2a"),
+    "accent": hex_color("#9aa0ff"),
+    "pad": 8,
+    "radius": 6
+  }
+}
+
+fn card(t, label) {
+  {
+    "type": "col",
+    "pad": t["pad"],
+    "radius": t["radius"],
+    "color": t["surface"],
+    "children": [{ "type": "text", "content": label, "w": 100, "h": 16 }]
+  }
+}
+
+fn button(t, label) {
+  {
+    "type": "row",
+    "pad": t["pad"],
+    "radius": t["radius"],
+    "color": t["accent"],
+    "children": [{ "type": "text", "content": label, "w": 60, "h": 14 }]
+  }
+}
+
+fn main() {
+  let t = theme()
+  let ui = { "type": "col", "gap": t["pad"], "children": [card(t, "Title"), button(t, "OK")] }
+  let cmds = layout(ui)
+  print("cmds", len(cmds))
+  // card fill = cmds[0], button fill = cmds[2] (after the card's fill + text)
+  let cs = cmds[0]["color"]
+  let bs = cmds[2]["color"]
+  print("surface", cs[0], cs[1], cs[2])
+  print("accent", bs[0], bs[1], bs[2])
+}

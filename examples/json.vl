@@ -1,0 +1,16 @@
+// JSON: stringify a Vela value, then parse it back.
+fn main() {
+  let m = { "name": "vela", "version": 1, "tags": [1, 2, 3] }
+
+  let s = json_stringify(m)
+  print("json", s)
+
+  // parse round-trips back into Map/List/Int values
+  let back = json_parse(s) ?? map()
+  print("name", back["name"])
+  print("v+1", back["version"] + 1)
+  print("tag1", back["tags"][1])
+
+  // a parse error surfaces as Err
+  print("bad", json_parse("{not valid") ?? "<parse error>")
+}

@@ -1,0 +1,28 @@
+// Velora tooltip (M5 SDK): an anchor with a small rounded text-bubble floated
+// above it via a negative `offset` (relative position — the anchor's own flow
+// is unaffected). scene Map -> layout.
+fn tooltip(anchor, tip) {
+  {
+    "type": "col",
+    "children": [
+      {
+        "type": "row",
+        "pad": 4,
+        "radius": 6,
+        "color": hex_color("#222634"),
+        "offset": [0, -22],
+        "children": [{ "type": "text", "content": tip, "w": 60, "h": 12 }]
+      },
+      { "type": "text", "content": anchor, "w": 40, "h": 14 }
+    ]
+  }
+}
+
+fn main() {
+  let cmds = layout(tooltip("Save", "Save your work"))
+  print("cmds", len(cmds))          // bubble fill + tip text + anchor text
+  print("bubble", cmds[0]["cmd"])   // rounded_fill (the bubble)
+  print("tip", cmds[1]["cmd"])      // bubble text
+  print("anchor", cmds[2]["cmd"])   // anchor text
+  print("tip_y", cmds[1]["y"])      // floated up by the offset
+}

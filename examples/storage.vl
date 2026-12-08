@@ -1,0 +1,28 @@
+// Storage capability: a persistent key/value store built on the fs + json
+// natives — no new primitive, just a Map persisted as a JSON file. Headless;
+// the web/native backends can later swap the file for localStorage/disk while
+// keeping this same load/save/get/set shape.
+fn load(path) {
+  json_parse(read_file(path) ?? "") ?? map()
+}
+
+fn save(path, store) {
+  write_file(path, json_stringify(store))
+}
+
+fn main() {
+  let path = env("VELA_STORAGE_DEMO") ?? "vela_storage_demo.json"
+
+  // first session: set some keys and persist them
+  let store = load(path)
+  set(store, "user", "ada")
+  set(store, "count", 3)
+  save(path, store)
+  print("saved", keys(store))
+
+  // second session: a fresh load sees the persisted values
+  let reloaded = load(path)
+  print("user", get(reloaded, "user") ?? "<none>")
+  print("count", get(reloaded, "count") ?? -1)
+  print("missing", get(reloaded, "nope") ?? "<none>")
+}

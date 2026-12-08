@@ -1,0 +1,18 @@
+// Extra string + number helpers.
+fn main() {
+  // strings
+  print("trim", trim("  hi  "))
+  print("replace", replace("a-b-c", "-", "+"))
+  print("starts", starts_with("velora", "vel"))
+  print("ends", ends_with("velora", "ora"))
+  print("repeat", repeat("ab", 3))
+
+  // numbers
+  print("floor", floor(3.7))
+  print("ceil", ceil(3.2))
+  print("round", round(2.5))
+  print("pow i", pow(2, 10))
+  print("pow f", pow(2.0, 0.5))
+  print("to_int", to_int(9.9))
+  print("to_float", to_float(4) / 2.0)
+}

@@ -1,0 +1,49 @@
+// A headless Velora UI: a widget tree rendered to text, re-rendered reactively
+// whenever the state signal changes. This is the full Velora loop (state ->
+// view -> render), minus the GPU backend.
+enum Widget {
+  Label(Str),
+  Row(List),
+  Col(List),
+}
+
+fn render_children(cs, sep) {
+  let out = ""
+  let i = 0
+  while i < len(cs) {
+    if i > 0 {
+      out = out + sep
+    }
+    out = out + render(cs[i])
+    i = i + 1
+  }
+  out
+}
+
+fn render(w) {
+  match w {
+    Label(s) => s,
+    Row(cs) => render_children(cs, " | "),
+    Col(cs) => render_children(cs, "\n"),
+  }
+}
+
+fn view(n) {
+  Col([
+    Label("== Counter =="),
+    Row([Label("value:"), Label(to_str(n))]),
+  ])
+}
+
+fn main() {
+  let count = signal(0)
+
+  // re-render the whole tree whenever count changes
+  effect(|| {
+    print(render(view(read(count))))
+    print("---")
+  })
+
+  write(count, 1)
+  write(count, 2)
+}

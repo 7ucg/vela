@@ -1,0 +1,12 @@
+// List operations from the stdlib.
+fn main() {
+  let xs = [3, 1, 2]
+  print("reverse", reverse(xs))
+  print("sort", sort(xs))
+  print("sum", sum(xs))
+  print("slice", slice([10, 20, 30, 40], 1, 3))
+  print("first", first(xs) ?? -1)
+  print("last", last(xs) ?? -1)
+  print("empty first", first([]) ?? -1)
+  print("sort strs", sort(["pear", "apple", "fig"]))
+}

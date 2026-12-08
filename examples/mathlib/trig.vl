@@ -1,0 +1,4 @@
+// a nested module: examples/mathlib/trig.vl, imported as `use mathlib.trig`
+pub fn square(n) {
+    n * n
+}

@@ -1,0 +1,11 @@
+// Velora divider (M5 SDK): a thin horizontal rule — a pinned 1px-high box.
+// scene Map -> layout.
+fn divider() {
+  { "type": "row", "w": 120, "h": 1, "color": hex_color("#3a3d4a"), "children": [] }
+}
+
+fn main() {
+  let cmds = layout(divider())
+  print("cmds", len(cmds))
+  print("rule", cmds[0]["cmd"], cmds[0]["w"], cmds[0]["h"])
+}

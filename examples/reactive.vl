@@ -1,0 +1,14 @@
+// Velora reactive core: signals, a derived (computed) value, and an effect
+// that re-runs whenever anything it read changes.
+fn main() {
+  let count = signal(0)
+  let doubled = computed(|| read(count) * 2)
+
+  // runs now, then on every change to count or doubled
+  effect(|| print("count", read(count), "-> doubled", read(doubled)))
+
+  write(count, 5)
+  write(count, 10)
+
+  print("final", read(doubled))
+}

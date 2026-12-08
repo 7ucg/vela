@@ -1,0 +1,40 @@
+// closures + higher-order list ops
+fn map(xs, f) {
+  let mut out = []
+  for x in xs {
+    push(out, f(x))
+  }
+  out
+}
+
+fn filter(xs, keep) {
+  let mut out = []
+  for x in xs {
+    if keep(x) {
+      push(out, x)
+    }
+  }
+  out
+}
+
+fn fold(xs, acc, f) {
+  let mut a = acc
+  for x in xs {
+    a = f(a, x)
+  }
+  a
+}
+
+fn main() {
+  let nums = [1, 2, 3, 4, 5, 6]
+  let factor = 10
+
+  let scaled = map(nums, |x| x * factor)   // captures `factor`
+  print("scaled", scaled)
+
+  let evens = filter(nums, |x| x % 2 == 0)
+  print("evens", evens)
+
+  let sum = fold(nums, 0, |a, x| a + x)
+  print("sum", sum)
+}

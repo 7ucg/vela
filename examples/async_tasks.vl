@@ -1,0 +1,21 @@
+// Cooperative tasks: spawn runs a function as a task, wait blocks for its value.
+fn square(n) {
+  n * n
+}
+
+fn main() {
+  let a = spawn(|| square(6))
+  let b = spawn(|| square(7))
+  print("a", wait(a))
+  print("b", wait(b))
+  print("sum", wait(a) + wait(b))
+
+  // a spawned closure can capture
+  let factor = 3
+  let c = spawn(|| factor * 100)
+  print("captured", wait(c))
+
+  // waiting on a finished task again returns its value
+  let d = spawn(|| 10 + 5)
+  print("d twice", wait(d) + wait(d))
+}

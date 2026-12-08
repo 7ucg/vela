@@ -1,0 +1,29 @@
+// Velora component helpers (M5 SDK): small .vl functions that build scene Maps
+// the `layout` native turns into draw commands. The SDK is written in Vela.
+fn text(s, w, h) {
+  { "type": "text", "content": s, "w": w, "h": h }
+}
+
+fn button(label) {
+  {
+    "type": "row",
+    "pad": 8,
+    "radius": 6,
+    "color": [154, 160, 255, 255],
+    "children": [text(label, 80, 16)]
+  }
+}
+
+fn stack(children) {
+  { "type": "col", "gap": 8, "children": children }
+}
+
+fn main() {
+  let ui = stack([button("OK"), button("Cancel")])
+  let cmds = layout(ui)
+  print("cmds", len(cmds))
+  let first = cmds[0]
+  let third = cmds[2]
+  print("first", first["cmd"])
+  print("third", third["cmd"])
+}

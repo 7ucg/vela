@@ -1,0 +1,8 @@
+// Command-line arguments: `args()` returns the program's args as a List<Str>
+// (everything after the file in `vela run args.vl a b c`). Empty when none.
+fn main() {
+  let a = args()
+  print("count", len(a))
+  print("all", a)
+  print("first", first(a) ?? "<none>")
+}

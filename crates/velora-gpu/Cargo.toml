@@ -1,0 +1,13 @@
+[package]
+name = "velora-gpu"
+version = "0.1.0"
+edition = "2021"
+
+# The GPU backend: consumes velora-engine DrawCmds and paints them with wgpu.
+# Kept out of the fast M1 workspace (it pulls in all of wgpu); build/test it on
+# its own: `cargo test -p velora-gpu --manifest-path crates/velora-gpu/Cargo.toml`.
+
+[dependencies]
+velora-engine = { path = "../velora-engine" }
+wgpu = "31"
+pollster = "1"

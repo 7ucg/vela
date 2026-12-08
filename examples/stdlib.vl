@@ -1,0 +1,18 @@
+// stdlib v0: string, number and math helpers
+fn main() {
+  let name = "Vela"
+  print(upper(name), lower(name))
+
+  let csv = "a,b,c"
+  let parts = split(csv, ",")
+  print("parts", parts, len(parts))
+  print("joined", join(parts, "-"))
+  print("contains", contains(csv, "b"))
+
+  print("parse ok", parse_int("42") ?? 0)
+  print("parse bad", parse_int("xyz") ?? -1)
+
+  print("abs", abs(-7))
+  print("min max", min(3, 9), max(3, 9))
+  print("sqrt", sqrt(16.0))
+}

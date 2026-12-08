@@ -1,0 +1,18 @@
+// Index read + index assignment, for both lists and maps.
+fn main() {
+  // list: read, negative index, and in-place assignment
+  let xs = [10, 20, 30]
+  print("first", xs[0])
+  print("last", xs[-1])
+  xs[1] = 99
+  print("after set", xs)
+
+  // map: read by key and assign by key (insert + replace)
+  let m = map()
+  m["a"] = 1
+  m["b"] = 2
+  m["a"] = 11        // replace
+  print("a", m["a"])
+  print("b", m["b"])
+  print("size", len(m))
+}

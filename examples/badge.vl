@@ -1,0 +1,18 @@
+// Velora badge/chip (M5 SDK): a small rounded chip with a text label. scene Map
+// -> layout.
+fn badge(label) {
+  {
+    "type": "row",
+    "pad": 4,
+    "radius": 8,
+    "color": hex_color("#9aa0ff"),
+    "children": [{ "type": "text", "content": label, "w": 40, "h": 12 }]
+  }
+}
+
+fn main() {
+  let cmds = layout(badge("NEW"))
+  print("cmds", len(cmds))        // chip fill + label text
+  print("chip", cmds[0]["cmd"])
+  print("label", cmds[1]["cmd"])
+}

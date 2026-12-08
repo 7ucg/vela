@@ -1,0 +1,15 @@
+// Map: a key/value data structure via the stdlib
+fn main() {
+  let m = map()
+  set(m, "one", 1)
+  set(m, "two", 2)
+  set(m, "three", 3)
+  set(m, "two", 22)        // replace
+
+  print("size", len(m))
+  print("two", get(m, "two") ?? 0)
+  print("missing", get(m, "nope") ?? -1)
+  print("has three", has(m, "three"))
+  print("keys", keys(m))
+  print("values", values(m))
+}

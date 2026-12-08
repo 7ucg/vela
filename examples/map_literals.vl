@@ -1,0 +1,19 @@
+// Map literals `{ key: value }`, disambiguated from blocks by the `:`.
+fn main() {
+  let scores = { "ada": 95, "linus": 88, "grace": 99 }
+  print("ada", scores["ada"])
+  print("size", len(scores))
+
+  // later key wins on duplicates
+  let dup = { "x": 1, "x": 2 }
+  print("dup x", dup["x"])
+
+  // a plain block is still a block (no top-level `:`)
+  let y = { 20 + 1 }
+  print("block", y)
+
+  // expression keys and values
+  let k = "lin" + "us"
+  let m = { k: scores["linus"] + 1 }
+  print("computed", m["linus"])
+}

@@ -1,0 +1,318 @@
+//! Velora GPU backend (M4): paint `velora-engine::DrawCmd`s with wgpu.
+//!
+//! This renders the *same* draw commands the software rasterizer handles, as
+//! instanced axis-aligned quads, and reads the pixels back. It is written to
+//! match `velora_engine::rasterize` byte-for-byte: integer pixel bounds (the
+//! same rounding as `fill_rect`), the background painted as a full-canvas quad,
+//! a non-sRGB target and REPLACE blending so colors pass through unchanged. The
+//! cross-check lives in `tests/matches_software.rs`.
+//!
+//! Only *surface creation* differs per platform; this offscreen path is the
+//! portable core (see `spikes/wgpu-mobile` for the on-device surface variant).
+
+use std::borrow::Cow;
+use velora_engine::{Color, DrawCmd, Pixmap};
+
+/// One instance uploaded to the GPU: a pixel-space rect + an rgba color.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Inst {
+    rect: [f32; 4], // x0, y0, x1, y1
+    color: [f32; 4],
+}
+
+/// Integer pixel bounds for a rect, identical to `velora_engine`'s `fill_rect`
+/// (floor the origin, round the far edge, clamp to the canvas).
+fn bounds(x: f32, y: f32, w: f32, h: f32, cw: u32, ch: u32) -> [f32; 4] {
+    let x0 = x.max(0.0) as u32;
+    let y0 = y.max(0.0) as u32;
+    let x1 = ((x + w).round() as i64).clamp(0, cw as i64) as u32;
+    let y1 = ((y + h).round() as i64).clamp(0, ch as i64) as u32;
+    [x0 as f32, y0 as f32, x1 as f32, y1 as f32]
+}
+
+fn col(c: Color) -> [f32; 4] {
+    [
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+        c[3] as f32 / 255.0,
+    ]
+}
+
+/// Build the instance list: the background as a full-canvas quad, then one quad
+/// per draw command (text uses the same muted placeholder as the CPU path).
+fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
+    let mut v = vec![Inst {
+        rect: [0.0, 0.0, w as f32, h as f32],
+        color: col(bg),
+    }];
+    for cmd in cmds {
+        match cmd {
+            DrawCmd::Fill { rect, color } => v.push(Inst {
+                rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h),
+                color: col(*color),
+            }),
+            // shortcut: this instanced-quad backend paints sharp rectangles, so
+            // rounded corners and borders are approximated as full/edge quads;
+            // it is NOT byte-exact with the CPU rasterizer for these (the
+            // matches_software parity test only uses plain Fill/Text). upgrade:
+            // an SDF fragment shader for true rounded corners + strokes.
+            DrawCmd::RoundedFill { rect, color, .. } => v.push(Inst {
+                rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h),
+                color: col(*color),
+            }),
+            DrawCmd::Border {
+                rect, color, width, ..
+            } => {
+                let c = col(*color);
+                let bw = width.max(0.0);
+                // four edge quads: top, bottom, left, right
+                for (ex, ey, ew, eh) in [
+                    (rect.x, rect.y, rect.w, bw),
+                    (rect.x, rect.y + rect.h - bw, rect.w, bw),
+                    (rect.x, rect.y, bw, rect.h),
+                    (rect.x + rect.w - bw, rect.y, bw, rect.h),
+                ] {
+                    v.push(Inst {
+                        rect: bounds(ex, ey, ew, eh, w, h),
+                        color: c,
+                    });
+                }
+            }
+            DrawCmd::Text {
+                x, y, w: tw, h: th, ..
+            } => v.push(Inst {
+                rect: bounds(*x, *y, *tw, *th, w, h),
+                color: col([200, 200, 210, 255]),
+            }),
+            // shortcut: no texture-upload path yet, so an image is drawn as a
+            // neutral placeholder quad. upgrade: upload the RGBA to a texture
+            // and sample it in the fragment shader.
+            DrawCmd::Image {
+                x, y, w: iw, h: ih, ..
+            } => v.push(Inst {
+                rect: bounds(*x, *y, *iw as f32, *ih as f32, w, h),
+                color: col([180, 180, 190, 255]),
+            }),
+            // shortcut: clipping is ignored by this quad backend (the CPU
+            // rasterizer honours it). upgrade: track a scissor stack and clamp
+            // each quad to the active clip, or set a wgpu scissor per clip span.
+            DrawCmd::PushClip { .. } | DrawCmd::PopClip => {}
+        }
+    }
+    v
+}
+
+fn inst_bytes(insts: &[Inst]) -> &[u8] {
+    // Inst is repr(C) of plain f32s; reinterpret as bytes for upload.
+    unsafe { std::slice::from_raw_parts(insts.as_ptr() as *const u8, std::mem::size_of_val(insts)) }
+}
+
+/// Render the draw commands on the GPU and return a `Pixmap` (RGBA8, tight).
+pub fn render(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Pixmap {
+    let rgba = pollster::block_on(render_async(cmds, w, h, bg));
+    Pixmap { w, h, rgba }
+}
+
+async fn render_async(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<u8> {
+    let insts = instances(cmds, w, h, bg);
+
+    let instance = wgpu::Instance::default();
+    let mut opts = wgpu::RequestAdapterOptions::default();
+    opts.power_preference = wgpu::PowerPreference::HighPerformance;
+    let adapter = instance
+        .request_adapter(&opts)
+        .await
+        .expect("no suitable GPU adapter");
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor::default())
+        .await
+        .expect("no device");
+
+    // Non-sRGB so fragment colors are stored unchanged (byte-exact readback).
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let size = wgpu::Extent3d {
+        width: w,
+        height: h,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("target"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("rects"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("shader.wgsl"))),
+    });
+
+    // uniform: canvas size (vec2<f32>, padded to 16 bytes)
+    let canvas = [w as f32, h as f32, 0.0f32, 0.0f32];
+    let ubuf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("canvas"),
+        size: 16,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&ubuf, 0, bytemuck_cast(&canvas));
+
+    let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("bgl"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("bind"),
+        layout: &bgl,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: ubuf.as_entire_binding(),
+        }],
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("layout"),
+        bind_group_layouts: &[Some(&bgl)],
+        immediate_size: 0,
+    });
+
+    let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("instances"),
+        size: std::mem::size_of_val(&insts[..]) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&inst_buf, 0, inst_bytes(&insts));
+
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Inst>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &[
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x4,
+                        offset: 0,
+                        shader_location: 0,
+                    },
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x4,
+                        offset: 16,
+                        shader_location: 1,
+                    },
+                ],
+            })],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    // readback: bytes_per_row must be 256-aligned
+    let unpadded = w * 4;
+    let align = 256;
+    let padded = unpadded.div_ceil(align) * align;
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size: (padded * h) as u64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("rp"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        rp.set_pipeline(&pipeline);
+        rp.set_bind_group(0, &bind, &[]);
+        rp.set_vertex_buffer(0, inst_buf.slice(..));
+        rp.draw(0..6, 0..insts.len() as u32);
+    }
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: &texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &readback,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded),
+                rows_per_image: Some(h),
+            },
+        },
+        size,
+    );
+    queue.submit(Some(encoder.finish()));
+
+    let slice = readback.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).ok();
+    rx.recv().unwrap().unwrap();
+    let mapped = slice.get_mapped_range().unwrap();
+
+    // strip row padding into a tight RGBA buffer
+    let mut out = Vec::with_capacity((unpadded * h) as usize);
+    for row in 0..h {
+        let start = (row * padded) as usize;
+        out.extend_from_slice(&mapped[start..start + unpadded as usize]);
+    }
+    out
+}
+
+/// Minimal f32-array -> bytes (no bytemuck dep).
+fn bytemuck_cast(a: &[f32; 4]) -> &[u8] {
+    unsafe { std::slice::from_raw_parts(a.as_ptr() as *const u8, 16) }
+}

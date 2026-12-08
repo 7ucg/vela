@@ -1,0 +1,8 @@
+// Multi-file program: pulls in a sibling module and a nested one.
+use greet
+use mathlib.trig
+
+fn main() {
+    print(greet("vela"))
+    print(to_str(square(9)))
+}

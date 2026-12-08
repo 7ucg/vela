@@ -1,0 +1,6 @@
+// HTTP GET. URL comes from the environment so the example is testable against
+// a local server; falls back to a placeholder when run standalone.
+fn main() {
+  let url = env("VELA_HTTP_URL") ?? "http://127.0.0.1/"
+  print("body", http_get(url) ?? "<err>")
+}

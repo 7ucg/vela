@@ -1,0 +1,37 @@
+// Velora form component (M5 SDK): a column of labeled field rows. Each row pairs
+// a label with a bordered input box. Built as a scene Map the `layout` native
+// turns into draw commands — same pattern as tabs.vl/list.vl.
+fn field(label) {
+  {
+    "type": "row",
+    "gap": 6,
+    "children": [
+      { "type": "text", "content": label, "w": 60, "h": 14 },
+      {
+        "type": "row",
+        "pad": 4,
+        "radius": 4,
+        "border": [1, 90, 90, 110, 255],
+        "children": [{ "type": "text", "content": "", "w": 100, "h": 14 }]
+      }
+    ]
+  }
+}
+
+fn form(labels) {
+  let rows = []
+  let i = 0
+  while i < len(labels) {
+    push(rows, field(labels[i]))
+    i = i + 1
+  }
+  { "type": "col", "gap": 8, "pad": 10, "children": rows }
+}
+
+fn main() {
+  let ui = form(["Name", "Email"])
+  let cmds = layout(ui)
+  print("cmds", len(cmds))      // per field: label + input border + input text = 3
+  print("c0", cmds[0]["cmd"])   // first field's label
+  print("c1", cmds[1]["cmd"])   // its input box border
+}

@@ -1,0 +1,27 @@
+// Velora card (M5 SDK): a rounded container with a header, a divider, and a
+// body, stacked in a column. Composes the divider idea inline. scene Map ->
+// layout.
+fn card(title, body) {
+  {
+    "type": "col",
+    "w": 160,
+    "pad": 10,
+    "gap": 6,
+    "radius": 8,
+    "color": hex_color("#1c1e2a"),
+    "children": [
+      { "type": "text", "content": title, "w": 140, "h": 18 },
+      { "type": "row", "w": 140, "h": 1, "color": hex_color("#3a3d4a"), "children": [] },
+      { "type": "text", "content": body, "w": 140, "h": 14 }
+    ]
+  }
+}
+
+fn main() {
+  let cmds = layout(card("Title", "Body text"))
+  print("cmds", len(cmds))        // card fill + header + divider + body
+  print("c0", cmds[0]["cmd"])     // card surface (rounded)
+  print("c1", cmds[1]["cmd"])     // header text
+  print("c2", cmds[2]["cmd"])     // divider (flat fill)
+  print("c3", cmds[3]["cmd"])     // body text
+}

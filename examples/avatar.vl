@@ -1,0 +1,21 @@
+// Velora avatar (M5 SDK): a circular placeholder — a 48×48 box whose radius is
+// half its size (so it renders as a circle) holding centered initials text.
+// scene Map -> layout.
+fn avatar(initials) {
+  {
+    "type": "row",
+    "w": 48,
+    "h": 48,
+    "pad": 16,
+    "radius": 24,
+    "color": hex_color("#6c7bff"),
+    "children": [{ "type": "text", "content": initials, "w": 16, "h": 16 }]
+  }
+}
+
+fn main() {
+  let cmds = layout(avatar("BK"))
+  print("cmds", len(cmds))        // circle fill + initials text
+  print("circle", cmds[0]["cmd"]) // rounded_fill (radius = half the size)
+  print("initials", cmds[1]["cmd"])
+}

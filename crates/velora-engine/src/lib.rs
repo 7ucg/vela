@@ -1,0 +1,1359 @@
+//! velora-engine — the headless core of Velora's renderer: a scene graph, an
+//! intrinsic flexbox-ish layout pass, and a list of draw commands. Everything
+//! here is deterministic and GPU-free so it can be unit-tested; a wgpu backend
+//! consumes the `DrawCmd`s to actually paint (deferred).
+//!
+//! Coordinates are `f32`, origin top-left, y grows downward.
+
+/// Stacking direction of a `Box`'s children.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dir {
+    Row,
+    Col,
+}
+
+/// RGBA, 0–255.
+pub type Color = [u8; 4];
+
+/// Box styling. `w`/`h` pin a size; otherwise it's measured from children.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    pub w: Option<f32>,
+    pub h: Option<f32>,
+    pub gap: f32,
+    pub pad: f32,
+    pub color: Option<Color>,
+    /// Corner radius for the background fill and border (0 = square).
+    pub radius: f32,
+    /// An outline drawn on top of the fill: `(width, color)`.
+    pub border: Option<(f32, Color)>,
+    /// Clip this box's children to its own bounds (scissor).
+    pub clip: bool,
+    /// Translate this box (and its subtree) by `(dx, dy)` without affecting the
+    /// layout flow of its siblings (relative-position semantics).
+    pub offset: (f32, f32),
+    /// Uniform scale of this box and its subtree about the box's own top-left,
+    /// applied after `offset` and not affecting siblings' flow (`measure`
+    /// ignores it, like `offset`). `1.0` = no scaling; values `<= 0.0` are
+    /// treated as `1.0`. Rotation is the next transform.
+    pub scale: f32,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Style {
+            w: None,
+            h: None,
+            gap: 0.0,
+            pad: 0.0,
+            color: None,
+            radius: 0.0,
+            border: None,
+            clip: false,
+            offset: (0.0, 0.0),
+            scale: 1.0,
+        }
+    }
+}
+
+/// A scene-graph node.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Node {
+    /// A container that stacks its children along `dir`.
+    Box {
+        dir: Dir,
+        style: Style,
+        children: Vec<Node>,
+    },
+    /// A leaf with an intrinsic size (no font shaping yet — size is given).
+    Text { content: String, w: f32, h: f32 },
+    /// A raw-RGBA image leaf, `w*h` pixels (`rgba.len() == w*h*4`), blitted 1:1.
+    Image { w: u32, h: u32, rgba: Vec<u8> },
+}
+
+impl Node {
+    pub fn text(content: impl Into<String>, w: f32, h: f32) -> Node {
+        Node::Text {
+            content: content.into(),
+            w,
+            h,
+        }
+    }
+    pub fn image(w: u32, h: u32, rgba: Vec<u8>) -> Node {
+        Node::Image { w, h, rgba }
+    }
+    pub fn boxed(dir: Dir, style: Style, children: Vec<Node>) -> Node {
+        Node::Box {
+            dir,
+            style,
+            children,
+        }
+    }
+}
+
+/// A positioned rectangle (absolute coordinates).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// What the backend paints, in painter's order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DrawCmd {
+    Fill {
+        rect: Rect,
+        color: Color,
+    },
+    /// A fill with rounded corners (radius in pixels, clamped to half the
+    /// shorter side). Emitted instead of `Fill` only when radius > 0.
+    RoundedFill {
+        rect: Rect,
+        color: Color,
+        radius: f32,
+    },
+    /// An outline of `width` pixels drawn inside `rect`, following `radius`.
+    Border {
+        rect: Rect,
+        color: Color,
+        width: f32,
+        radius: f32,
+    },
+    Text {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        content: String,
+    },
+    /// Blit a raw-RGBA image 1:1 at `(x, y)`.
+    Image {
+        x: f32,
+        y: f32,
+        w: u32,
+        h: u32,
+        rgba: Vec<u8>,
+    },
+    /// Push a clip rectangle: subsequent draws are confined to it (intersected
+    /// with any clip already active) until the matching `PopClip`.
+    PushClip {
+        rect: Rect,
+    },
+    /// Pop the most recent clip rectangle.
+    PopClip,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Size {
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Intrinsic size of a node (children + gaps + padding, unless pinned).
+pub fn measure(node: &Node) -> Size {
+    match node {
+        Node::Text { w, h, .. } => Size { w: *w, h: *h },
+        Node::Image { w, h, .. } => Size {
+            w: *w as f32,
+            h: *h as f32,
+        },
+        Node::Box {
+            dir,
+            style,
+            children,
+        } => {
+            let sizes: Vec<Size> = children.iter().map(measure).collect();
+            let gaps = if children.is_empty() {
+                0.0
+            } else {
+                style.gap * (children.len() - 1) as f32
+            };
+            let (content_w, content_h) = match dir {
+                Dir::Row => (
+                    sizes.iter().map(|s| s.w).sum::<f32>() + gaps,
+                    sizes.iter().map(|s| s.h).fold(0.0, f32::max),
+                ),
+                Dir::Col => (
+                    sizes.iter().map(|s| s.w).fold(0.0, f32::max),
+                    sizes.iter().map(|s| s.h).sum::<f32>() + gaps,
+                ),
+            };
+            let pad2 = style.pad * 2.0;
+            Size {
+                w: style.w.unwrap_or(content_w + pad2),
+                h: style.h.unwrap_or(content_h + pad2),
+            }
+        }
+    }
+}
+
+/// Lay out `root` with its top-left at (x, y) and emit draw commands.
+pub fn layout_at(root: &Node, x: f32, y: f32) -> Vec<DrawCmd> {
+    let mut out = Vec::new();
+    place(root, x, y, &mut out);
+    out
+}
+
+/// Lay out `root` at the origin.
+pub fn layout(root: &Node) -> Vec<DrawCmd> {
+    layout_at(root, 0.0, 0.0)
+}
+
+fn place(node: &Node, x: f32, y: f32, out: &mut Vec<DrawCmd>) {
+    match node {
+        Node::Text { content, w, h } => out.push(DrawCmd::Text {
+            x,
+            y,
+            w: *w,
+            h: *h,
+            content: content.clone(),
+        }),
+        Node::Image { w, h, rgba } => out.push(DrawCmd::Image {
+            x,
+            y,
+            w: *w,
+            h: *h,
+            rgba: rgba.clone(),
+        }),
+        Node::Box {
+            dir,
+            style,
+            children,
+        } => {
+            // translate: the box and its subtree shift; siblings are unaffected
+            // because flow uses `measure`, which ignores offset.
+            let (x, y) = (x + style.offset.0, y + style.offset.1);
+            let start = out.len(); // commands from here on belong to this subtree
+            let size = measure(node);
+            let rect = Rect {
+                x,
+                y,
+                w: size.w,
+                h: size.h,
+            };
+            if let Some(color) = style.color {
+                out.push(if style.radius > 0.0 {
+                    DrawCmd::RoundedFill {
+                        rect,
+                        color,
+                        radius: style.radius,
+                    }
+                } else {
+                    DrawCmd::Fill { rect, color }
+                });
+            }
+            if let Some((width, color)) = style.border {
+                if width > 0.0 {
+                    out.push(DrawCmd::Border {
+                        rect,
+                        color,
+                        width,
+                        radius: style.radius,
+                    });
+                }
+            }
+            if style.clip {
+                out.push(DrawCmd::PushClip { rect });
+            }
+            // children start inside the padding and advance along the main axis
+            let mut cx = x + style.pad;
+            let mut cy = y + style.pad;
+            for child in children {
+                place(child, cx, cy, out);
+                let cs = measure(child);
+                match dir {
+                    Dir::Row => cx += cs.w + style.gap,
+                    Dir::Col => cy += cs.h + style.gap,
+                }
+            }
+            if style.clip {
+                out.push(DrawCmd::PopClip);
+            }
+            // uniform scale about this box's origin, applied to everything this
+            // subtree emitted (nested scales already applied → they compose).
+            if style.scale > 0.0 && style.scale != 1.0 {
+                scale_cmds(&mut out[start..], style.scale, x, y);
+            }
+        }
+    }
+}
+
+/// Scale a subtree's draw commands by `s` about anchor `(ox, oy)`: positions map
+/// `p -> o + (p - o) * s`, lengths/radii/stroke widths multiply by `s`.
+fn scale_cmds(cmds: &mut [DrawCmd], s: f32, ox: f32, oy: f32) {
+    let sx = |v: f32| ox + (v - ox) * s;
+    let sy = |v: f32| oy + (v - oy) * s;
+    let sr = |r: Rect| Rect {
+        x: sx(r.x),
+        y: sy(r.y),
+        w: r.w * s,
+        h: r.h * s,
+    };
+    for c in cmds {
+        match c {
+            DrawCmd::Fill { rect, .. } => *rect = sr(*rect),
+            DrawCmd::RoundedFill { rect, radius, .. } => {
+                *rect = sr(*rect);
+                *radius *= s;
+            }
+            DrawCmd::Border {
+                rect,
+                width,
+                radius,
+                ..
+            } => {
+                *rect = sr(*rect);
+                *width *= s;
+                *radius *= s;
+            }
+            DrawCmd::Text { x, y, w, h, .. } => {
+                *x = sx(*x);
+                *y = sy(*y);
+                *w *= s;
+                *h *= s;
+            }
+            // shortcut: image position scales but its pixels aren't resampled
+            // (blit is 1:1); upgrade to a sampled blit if scaled images matter.
+            DrawCmd::Image { x, y, .. } => {
+                *x = sx(*x);
+                *y = sy(*y);
+            }
+            DrawCmd::PushClip { rect } => *rect = sr(*rect),
+            DrawCmd::PopClip => {}
+        }
+    }
+}
+
+/// Hit-test a point against a laid-out scene. Returns the index path (child
+/// indices from the root) of the deepest node whose box contains `(px, py)`,
+/// or `None` if the point falls outside the root. An empty path means the root
+/// itself. This is the basis for routing pointer events to widgets; it uses the
+/// same placement as `place`, and the same half-open rects as `fill_rect`.
+pub fn hit_test(root: &Node, px: f32, py: f32) -> Option<Vec<usize>> {
+    hit(root, 0.0, 0.0, px, py)
+}
+
+fn hit(node: &Node, x: f32, y: f32, px: f32, py: f32) -> Option<Vec<usize>> {
+    let Node::Box {
+        dir,
+        style,
+        children,
+    } = node
+    else {
+        // leaf: a plain unscaled box test in the caller's space.
+        let size = measure(node);
+        if px < x || py < y || px >= x + size.w || py >= y + size.h {
+            return None;
+        }
+        return Some(vec![]);
+    };
+    // mirror place(): offset shifts this box and its subtree; scale grows it
+    // about its top-left.
+    let (x, y) = (x + style.offset.0, y + style.offset.1);
+    let s = if style.scale > 0.0 { style.scale } else { 1.0 };
+    let size = measure(node);
+    if px < x || py < y || px >= x + size.w * s || py >= y + size.h * s {
+        return None;
+    }
+    // map the point back into this box's unscaled child space
+    let (lpx, lpy) = (x + (px - x) / s, y + (py - y) / s);
+    let mut cx = x + style.pad;
+    let mut cy = y + style.pad;
+    for (i, child) in children.iter().enumerate() {
+        if let Some(mut path) = hit(child, cx, cy, lpx, lpy) {
+            let mut full = vec![i];
+            full.append(&mut path);
+            return Some(full);
+        }
+        let cs = measure(child);
+        match dir {
+            Dir::Row => cx += cs.w + style.gap,
+            Dir::Col => cy += cs.h + style.gap,
+        }
+    }
+    Some(vec![]) // inside this node, no child hit
+}
+
+/// A pointer event, carrying the index path of the node it targets
+/// (empty path = the root).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PointerEvent {
+    /// The pointer entered this node (it wasn't under the pointer before).
+    Enter(Vec<usize>),
+    /// The pointer left this node.
+    Leave(Vec<usize>),
+    /// The pointer moved while this node holds capture (see `press`) — delivered
+    /// instead of enter/leave so a drag keeps targeting the captured node.
+    Move(Vec<usize>),
+}
+
+/// Stateful pointer router over a scene: turns raw moves into enter/leave
+/// events (DOM semantics), tracks hover + focus, and supports pointer capture
+/// (a pressed node keeps receiving moves until release). Keyboard events route
+/// to `focused()`. Hold one per input device.
+#[derive(Debug, Default, Clone)]
+pub struct Pointer {
+    hover: Option<Vec<usize>>,
+    focus: Option<Vec<usize>>,
+    capture: Option<Vec<usize>>,
+}
+
+impl Pointer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Rebuild a pointer from previously-read paths. For hosts that thread the
+    /// router state through their own value type (e.g. Vela's `pointer_route`,
+    /// which stores hover/focus/captured in a Map and reconstructs the pointer
+    /// each call) rather than holding a `Pointer` directly.
+    pub fn from_parts(
+        hover: Option<Vec<usize>>,
+        focus: Option<Vec<usize>>,
+        capture: Option<Vec<usize>>,
+    ) -> Self {
+        Self {
+            hover,
+            focus,
+            capture,
+        }
+    }
+
+    /// The node path currently under the pointer, or `None` if outside the root.
+    pub fn hover(&self) -> Option<&[usize]> {
+        self.hover.as_deref()
+    }
+
+    /// The focused node path (set by the last in-bounds `press`), if any. This
+    /// is where keyboard events are dispatched.
+    pub fn focused(&self) -> Option<&[usize]> {
+        self.focus.as_deref()
+    }
+
+    /// The node capturing the pointer (during a press/drag), if any.
+    pub fn captured(&self) -> Option<&[usize]> {
+        self.capture.as_deref()
+    }
+
+    /// The target for a keyboard event: the focused node (keys go to focus).
+    pub fn key_target(&self) -> Option<&[usize]> {
+        self.focused()
+    }
+
+    /// Move the pointer to `(x, y)`. While a node holds capture, this returns a
+    /// single `Move(captured)` and leaves hover unchanged (drag semantics).
+    /// Otherwise it returns the hover change: nodes left (deepest-first), then
+    /// nodes entered (shallowest-first).
+    pub fn moved(&mut self, root: &Node, x: f32, y: f32) -> Vec<PointerEvent> {
+        if let Some(cap) = &self.capture {
+            return vec![PointerEvent::Move(cap.clone())];
+        }
+        let new_path = hit_test(root, x, y);
+        let events = hover_diff(self.hover.as_deref(), new_path.as_deref());
+        self.hover = new_path;
+        events
+    }
+
+    /// Press at `(x, y)`: if a node is hit, focus it and start capturing it;
+    /// returns the hit path.
+    pub fn press(&mut self, root: &Node, x: f32, y: f32) -> Option<Vec<usize>> {
+        let hit = hit_test(root, x, y);
+        if hit.is_some() {
+            self.focus.clone_from(&hit);
+            self.capture.clone_from(&hit);
+        }
+        hit
+    }
+
+    /// Release pointer capture (e.g. on button-up) and re-sync hover to the
+    /// geometry at `(x, y)`, returning the enter/leave events that reconciles.
+    pub fn release(&mut self, root: &Node, x: f32, y: f32) -> Vec<PointerEvent> {
+        self.capture = None;
+        self.moved(root, x, y)
+    }
+}
+
+/// The chain of node paths from the root (`[]`) down to `path`, inclusive —
+/// e.g. `[0, 1]` → `[[], [0], [0, 1]]`.
+fn node_chain(path: &[usize]) -> Vec<Vec<usize>> {
+    (0..=path.len()).map(|k| path[..k].to_vec()).collect()
+}
+
+/// The enter/leave events when the hovered node path changes from `old` to
+/// `new` (either `None` = outside the scene): the nodes left, deepest-first,
+/// then the nodes entered, shallowest-first, touching only the nodes that
+/// actually changed (shared ancestors are untouched). This is the stateless
+/// core of `Pointer::moved`, exposed so a caller holding its own hover state
+/// (e.g. a Vela program) can compute the same events.
+pub fn hover_diff(old: Option<&[usize]>, new: Option<&[usize]>) -> Vec<PointerEvent> {
+    let old = old.map(node_chain).unwrap_or_default();
+    let new = new.map(node_chain).unwrap_or_default();
+    let common = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let mut events = Vec::new();
+    for node in old[common..].iter().rev() {
+        events.push(PointerEvent::Leave(node.clone()));
+    }
+    for node in &new[common..] {
+        events.push(PointerEvent::Enter(node.clone()));
+    }
+    events
+}
+
+/// A rendered RGBA pixel buffer (`w*h*4` bytes).
+pub struct Pixmap {
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Pixmap {
+    pub fn pixel(&self, x: u32, y: u32) -> Color {
+        let i = ((y * self.w + x) * 4) as usize;
+        [
+            self.rgba[i],
+            self.rgba[i + 1],
+            self.rgba[i + 2],
+            self.rgba[i + 3],
+        ]
+    }
+}
+
+/// Software-rasterize draw commands into a pixel buffer (no GPU). Fills paint
+/// their color; text is drawn as a muted placeholder block (no font shaping).
+pub fn rasterize(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Pixmap {
+    let rgba: Vec<u8> = bg
+        .iter()
+        .copied()
+        .cycle()
+        .take((w * h * 4) as usize)
+        .collect();
+    let mut pm = Pixmap { w, h, rgba };
+    // Clip stack; the base is the whole canvas. Each PushClip intersects.
+    let full = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: w as f32,
+        h: h as f32,
+    };
+    let mut clips = vec![full];
+    for cmd in cmds {
+        let clip = *clips.last().unwrap();
+        match cmd {
+            DrawCmd::Fill { rect, color } => {
+                fill_rect(&mut pm, rect.x, rect.y, rect.w, rect.h, *color, clip)
+            }
+            DrawCmd::RoundedFill {
+                rect,
+                color,
+                radius,
+            } => fill_round_rect(&mut pm, *rect, *radius, *color, clip),
+            DrawCmd::Border {
+                rect,
+                color,
+                width,
+                radius,
+            } => stroke_round_rect(&mut pm, *rect, *radius, *width, *color, clip),
+            DrawCmd::Text {
+                x, y, w: tw, h: th, ..
+            } => fill_rect(&mut pm, *x, *y, *tw, *th, [200, 200, 210, 255], clip),
+            DrawCmd::Image {
+                x,
+                y,
+                w: iw,
+                h: ih,
+                rgba,
+            } => blit(&mut pm, *x, *y, *iw, *ih, rgba, clip),
+            DrawCmd::PushClip { rect } => clips.push(intersect(clip, *rect)),
+            DrawCmd::PopClip => {
+                if clips.len() > 1 {
+                    clips.pop();
+                }
+            }
+        }
+    }
+    pm
+}
+
+/// Intersection of two rects (empty — zero size — if they don't overlap).
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let x = a.x.max(b.x);
+    let y = a.y.max(b.y);
+    let right = (a.x + a.w).min(b.x + b.w);
+    let bottom = (a.y + a.h).min(b.y + b.h);
+    Rect {
+        x,
+        y,
+        w: (right - x).max(0.0),
+        h: (bottom - y).max(0.0),
+    }
+}
+
+/// Pixel bounds `[x0,x1) × [y0,y1)` a rect covers in the pixmap — half-open
+/// integer bounds (low truncated, high rounded, as the original `fill_rect`),
+/// clamped to the buffer and to the active `clip` rect. Empty if they miss.
+fn pixel_bounds(pm: &Pixmap, x: f32, y: f32, w: f32, h: f32, clip: Rect) -> (u32, u32, u32, u32) {
+    let lo_x = x.max(0.0).max(clip.x);
+    let lo_y = y.max(0.0).max(clip.y);
+    let hi_x = (x + w).min(clip.x + clip.w);
+    let hi_y = (y + h).min(clip.y + clip.h);
+    let x0 = (lo_x as i64).clamp(0, pm.w as i64) as u32;
+    let y0 = (lo_y as i64).clamp(0, pm.h as i64) as u32;
+    let x1 = (hi_x.round() as i64).clamp(0, pm.w as i64) as u32;
+    let y1 = (hi_y.round() as i64).clamp(0, pm.h as i64) as u32;
+    (x0, y0, x1.max(x0), y1.max(y0))
+}
+
+/// Is the pixel-center `(cx, cy)` inside the rounded rect? A point is inside
+/// when its distance to the nearest point of the corner-inset inner rect is
+/// `<= r` (r = 0 degenerates to a plain rectangle test).
+fn in_round_rect(cx: f32, cy: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> bool {
+    if w <= 0.0 || h <= 0.0 {
+        return false;
+    }
+    let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
+    if cx < x || cy < y || cx >= x + w || cy >= y + h {
+        return false;
+    }
+    let nx = cx.clamp(x + r, x + w - r);
+    let ny = cy.clamp(y + r, y + h - r);
+    let (dx, dy) = (cx - nx, cy - ny);
+    dx * dx + dy * dy <= r * r
+}
+
+fn fill_round_rect(pm: &mut Pixmap, rect: Rect, radius: f32, color: Color, clip: Rect) {
+    let (x0, y0, x1, y1) = pixel_bounds(pm, rect.x, rect.y, rect.w, rect.h, clip);
+    for py in y0..y1 {
+        for px in x0..x1 {
+            if in_round_rect(
+                px as f32 + 0.5,
+                py as f32 + 0.5,
+                rect.x,
+                rect.y,
+                rect.w,
+                rect.h,
+                radius,
+            ) {
+                let i = ((py * pm.w + px) * 4) as usize;
+                pm.rgba[i..i + 4].copy_from_slice(&color);
+            }
+        }
+    }
+}
+
+/// Stroke an outline of `width` px just inside `rect`: inside the outer rounded
+/// shape but outside the shape inset by `width` (radius shrinks with it).
+fn stroke_round_rect(
+    pm: &mut Pixmap,
+    rect: Rect,
+    radius: f32,
+    width: f32,
+    color: Color,
+    clip: Rect,
+) {
+    if width <= 0.0 {
+        return;
+    }
+    let (x0, y0, x1, y1) = pixel_bounds(pm, rect.x, rect.y, rect.w, rect.h, clip);
+    let inner = (
+        rect.x + width,
+        rect.y + width,
+        rect.w - 2.0 * width,
+        rect.h - 2.0 * width,
+        (radius - width).max(0.0),
+    );
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
+            let outer = in_round_rect(cx, cy, rect.x, rect.y, rect.w, rect.h, radius);
+            let hole = in_round_rect(cx, cy, inner.0, inner.1, inner.2, inner.3, inner.4);
+            if outer && !hole {
+                let i = ((py * pm.w + px) * 4) as usize;
+                pm.rgba[i..i + 4].copy_from_slice(&color);
+            }
+        }
+    }
+}
+
+/// Blit a `iw*ih` RGBA image 1:1 with its top-left at `(x, y)`, clipped to the
+/// buffer and the active `clip`. No scaling; out-of-range source pixels skipped.
+fn blit(pm: &mut Pixmap, x: f32, y: f32, iw: u32, ih: u32, rgba: &[u8], clip: Rect) {
+    let (x0, y0, x1, y1) = pixel_bounds(pm, x, y, iw as f32, ih as f32, clip);
+    let (ox, oy) = (x.floor() as i64, y.floor() as i64);
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let sx = px as i64 - ox;
+            let sy = py as i64 - oy;
+            if sx < 0 || sy < 0 || sx >= iw as i64 || sy >= ih as i64 {
+                continue;
+            }
+            let si = ((sy as u32 * iw + sx as u32) * 4) as usize;
+            if si + 4 > rgba.len() {
+                continue;
+            }
+            let di = ((py * pm.w + px) * 4) as usize;
+            pm.rgba[di..di + 4].copy_from_slice(&rgba[si..si + 4]);
+        }
+    }
+}
+
+fn fill_rect(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, color: Color, clip: Rect) {
+    let (x0, y0, x1, y1) = pixel_bounds(pm, x, y, w, h, clip);
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let i = ((py * pm.w + px) * 4) as usize;
+            pm.rgba[i..i + 4].copy_from_slice(&color);
+        }
+    }
+}
+
+/// Encode a pixmap as an uncompressed 24-bit BMP (BGR, bottom-up) — no deps,
+/// widely viewable.
+pub fn to_bmp(pm: &Pixmap) -> Vec<u8> {
+    let row_bytes = (pm.w * 3 + 3) & !3; // rows padded to a multiple of 4
+    let pixel_data = row_bytes * pm.h;
+    let file_size = 54 + pixel_data;
+    let mut out = Vec::with_capacity(file_size as usize);
+    // BITMAPFILEHEADER (14 bytes)
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&file_size.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&54u32.to_le_bytes());
+    // BITMAPINFOHEADER (40 bytes)
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(pm.w as i32).to_le_bytes());
+    out.extend_from_slice(&(pm.h as i32).to_le_bytes()); // positive => bottom-up
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24u16.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&pixel_data.to_le_bytes());
+    out.extend_from_slice(&2835i32.to_le_bytes());
+    out.extend_from_slice(&2835i32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    // pixel rows, bottom-up, BGR
+    let pad = row_bytes - pm.w * 3;
+    for y in (0..pm.h).rev() {
+        for x in 0..pm.w {
+            let i = ((y * pm.w + x) * 4) as usize;
+            out.push(pm.rgba[i + 2]);
+            out.push(pm.rgba[i + 1]);
+            out.push(pm.rgba[i]);
+        }
+        out.resize(out.len() + pad as usize, 0);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn row_lays_children_left_to_right_with_gap() {
+        let node = Node::boxed(
+            Dir::Row,
+            Style {
+                gap: 5.0,
+                ..Default::default()
+            },
+            vec![Node::text("a", 10.0, 10.0), Node::text("b", 20.0, 10.0)],
+        );
+        // measured width = 10 + 5 + 20 = 35, height = max(10,10) = 10
+        assert_eq!(measure(&node), Size { w: 35.0, h: 10.0 });
+        assert_eq!(
+            layout(&node),
+            vec![
+                DrawCmd::Text {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 10.0,
+                    h: 10.0,
+                    content: "a".into()
+                },
+                DrawCmd::Text {
+                    x: 15.0,
+                    y: 0.0,
+                    w: 20.0,
+                    h: 10.0,
+                    content: "b".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn gap_is_only_added_between_children() {
+        // gap counts (n-1) times, so 0 or 1 child adds no gap — guards the
+        // `children.len() - 1` boundary in `measure` against an off-by-one.
+        let empty = Node::boxed(
+            Dir::Row,
+            Style {
+                gap: 7.0,
+                ..Default::default()
+            },
+            vec![],
+        );
+        assert_eq!(
+            measure(&empty),
+            Size { w: 0.0, h: 0.0 },
+            "no children → no gap"
+        );
+
+        let one = Node::boxed(
+            Dir::Row,
+            Style {
+                gap: 7.0,
+                ..Default::default()
+            },
+            vec![Node::text("a", 10.0, 10.0)],
+        );
+        assert_eq!(
+            measure(&one),
+            Size { w: 10.0, h: 10.0 },
+            "one child → no gap added"
+        );
+
+        // three children → gap added exactly twice (10+7+10+7+10 = 44)
+        let three = Node::boxed(
+            Dir::Row,
+            Style {
+                gap: 7.0,
+                ..Default::default()
+            },
+            vec![
+                Node::text("a", 10.0, 10.0),
+                Node::text("b", 10.0, 10.0),
+                Node::text("c", 10.0, 10.0),
+            ],
+        );
+        assert_eq!(measure(&three).w, 44.0, "gap counted (n-1) = 2 times");
+    }
+
+    #[test]
+    fn col_stacks_top_to_bottom() {
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                gap: 4.0,
+                ..Default::default()
+            },
+            vec![Node::text("a", 10.0, 8.0), Node::text("b", 10.0, 12.0)],
+        );
+        assert_eq!(measure(&node), Size { w: 10.0, h: 24.0 });
+        let cmds = layout(&node);
+        assert_eq!(
+            cmds[1],
+            DrawCmd::Text {
+                x: 0.0,
+                y: 12.0,
+                w: 10.0,
+                h: 12.0,
+                content: "b".into()
+            }
+        );
+    }
+
+    #[test]
+    fn box_fill_uses_measured_size_and_padding() {
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                gap: 0.0,
+                pad: 3.0,
+                color: Some([10, 20, 30, 255]),
+                ..Default::default()
+            },
+            vec![Node::text("x", 10.0, 10.0)],
+        );
+        // measured: content 10x10 + pad 3 on each side = 16x16
+        assert_eq!(measure(&node), Size { w: 16.0, h: 16.0 });
+        let cmds = layout_at(&node, 100.0, 50.0);
+        assert_eq!(
+            cmds[0],
+            DrawCmd::Fill {
+                rect: rect(100.0, 50.0, 16.0, 16.0),
+                color: [10, 20, 30, 255],
+            }
+        );
+        // the child sits inside the padding
+        assert_eq!(
+            cmds[1],
+            DrawCmd::Text {
+                x: 103.0,
+                y: 53.0,
+                w: 10.0,
+                h: 10.0,
+                content: "x".into()
+            }
+        );
+    }
+
+    #[test]
+    fn clip_wraps_children_in_push_pop() {
+        // a clipped box emits PushClip(bounds) before its children and PopClip
+        // after, so the child draw is sandwiched between them.
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                pad: 2.0,
+                color: Some([1, 2, 3, 255]),
+                clip: true,
+                ..Default::default()
+            },
+            vec![Node::text("x", 8.0, 8.0)],
+        );
+        let cmds = layout_at(&node, 0.0, 0.0);
+        // Fill (box), PushClip (box bounds), Text (child), PopClip
+        let bounds = rect(0.0, 0.0, 12.0, 12.0); // 8 + pad 2 each side
+        assert!(matches!(cmds[0], DrawCmd::Fill { rect, .. } if rect == bounds));
+        assert_eq!(cmds[1], DrawCmd::PushClip { rect: bounds });
+        assert!(matches!(&cmds[2], DrawCmd::Text { content, .. } if content == "x"));
+        assert_eq!(cmds[3], DrawCmd::PopClip);
+        // exactly one push, one pop, and the pop is last
+        assert_eq!(
+            cmds.iter()
+                .filter(|c| matches!(c, DrawCmd::PushClip { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(cmds.last(), Some(&DrawCmd::PopClip));
+    }
+
+    #[test]
+    fn no_clip_emits_no_clip_commands() {
+        // same box without `clip` must not emit any clip commands
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                color: Some([1, 2, 3, 255]),
+                ..Default::default()
+            },
+            vec![Node::text("x", 8.0, 8.0)],
+        );
+        let cmds = layout_at(&node, 0.0, 0.0);
+        assert!(!cmds
+            .iter()
+            .any(|c| matches!(c, DrawCmd::PushClip { .. } | DrawCmd::PopClip)));
+    }
+
+    #[test]
+    fn rasterize_paints_fill_and_leaves_bg() {
+        let cmds = vec![DrawCmd::Fill {
+            rect: rect(2.0, 2.0, 3.0, 3.0),
+            color: [255, 0, 0, 255],
+        }];
+        let pm = rasterize(&cmds, 10, 10, [0, 0, 0, 255]);
+        assert_eq!(pm.pixel(3, 3), [255, 0, 0, 255]); // inside the rect
+        assert_eq!(pm.pixel(0, 0), [0, 0, 0, 255]); // background
+        assert_eq!(pm.pixel(5, 5), [0, 0, 0, 255]); // x1/y1 are exclusive
+    }
+
+    #[test]
+    fn bmp_has_valid_header_and_size() {
+        let pm = rasterize(&[], 4, 4, [1, 2, 3, 255]);
+        let bmp = to_bmp(&pm);
+        assert_eq!(&bmp[0..2], b"BM");
+        // w=4 → 12 row bytes (already 4-aligned); data = 12*4 = 48; file = 54+48
+        assert_eq!(bmp.len(), 102);
+    }
+
+    #[test]
+    fn nested_row_in_col() {
+        let row = Node::boxed(
+            Dir::Row,
+            Style {
+                gap: 2.0,
+                ..Default::default()
+            },
+            vec![Node::text("a", 5.0, 5.0), Node::text("b", 5.0, 5.0)],
+        );
+        let col = Node::boxed(
+            Dir::Col,
+            Style {
+                gap: 1.0,
+                ..Default::default()
+            },
+            vec![Node::text("title", 30.0, 6.0), row],
+        );
+        // width = max(30, row(5+2+5=12)) = 30; height = 6 + 1 + 5 = 12
+        assert_eq!(measure(&col), Size { w: 30.0, h: 12.0 });
+    }
+
+    /// A known layout, hit-tested at points whose owning node we can hand-verify.
+    fn hit_scene() -> Node {
+        Node::boxed(
+            Dir::Col,
+            Style {
+                gap: 8.0,
+                pad: 10.0,
+                ..Default::default()
+            },
+            vec![
+                // child 0: Row(pad 6) wrapping a Text, at (10,10), size 102x30
+                Node::boxed(
+                    Dir::Row,
+                    Style {
+                        pad: 6.0,
+                        ..Default::default()
+                    },
+                    vec![Node::text("A", 90.0, 18.0)], // Text at (16,16) 90x18
+                ),
+                // child 1: Text at (10,48), 140x16
+                Node::text("B", 140.0, 16.0),
+                // child 2: Row(gap 8) of two pills at (10,72), each 56x26
+                Node::boxed(
+                    Dir::Row,
+                    Style {
+                        gap: 8.0,
+                        ..Default::default()
+                    },
+                    vec![pill(), pill()],
+                ),
+            ],
+        )
+    }
+
+    fn pill() -> Node {
+        Node::boxed(
+            Dir::Row,
+            Style {
+                w: Some(56.0),
+                h: Some(26.0),
+                ..Default::default()
+            },
+            vec![],
+        )
+    }
+
+    #[test]
+    fn hit_test_routes_to_deepest_node() {
+        let s = hit_scene();
+        assert_eq!(hit_test(&s, 20.0, 20.0), Some(vec![0, 0])); // the Text in the Row
+        assert_eq!(hit_test(&s, 12.0, 18.0), Some(vec![0])); // the Row's padding, not its Text
+        assert_eq!(hit_test(&s, 100.0, 50.0), Some(vec![1])); // Text "B"
+        assert_eq!(hit_test(&s, 15.0, 80.0), Some(vec![2, 0])); // first pill
+        assert_eq!(hit_test(&s, 80.0, 80.0), Some(vec![2, 1])); // second pill
+        assert_eq!(hit_test(&s, 5.0, 5.0), Some(vec![])); // root's padding
+        assert_eq!(hit_test(&s, 500.0, 500.0), None); // outside everything
+    }
+
+    #[test]
+    fn pointer_enter_leave_follows_dom_order() {
+        use PointerEvent::{Enter, Leave};
+        let s = hit_scene();
+        let mut p = Pointer::new();
+
+        // Entering from outside: enter the whole chain, shallowest-first.
+        assert_eq!(
+            p.moved(&s, 20.0, 20.0),
+            vec![Enter(vec![]), Enter(vec![0]), Enter(vec![0, 0])]
+        );
+        assert_eq!(p.hover(), Some([0, 0].as_slice()));
+
+        // A move that stays on the same node emits nothing.
+        assert_eq!(p.moved(&s, 21.0, 21.0), vec![]);
+
+        // [0,0] -> [1]: leave the Text and its Row (deepest-first), enter "B".
+        assert_eq!(
+            p.moved(&s, 100.0, 50.0),
+            vec![Leave(vec![0, 0]), Leave(vec![0]), Enter(vec![1])]
+        );
+
+        // Moving out of the scene leaves the current chain, deepest-first.
+        assert_eq!(
+            p.moved(&s, 500.0, 500.0),
+            vec![Leave(vec![1]), Leave(vec![])]
+        );
+        assert_eq!(p.hover(), None);
+    }
+
+    #[test]
+    fn hover_diff_is_the_stateless_core() {
+        use PointerEvent::{Enter, Leave};
+        // outside -> [0,0]: enter the whole chain shallowest-first
+        assert_eq!(
+            hover_diff(None, Some(&[0, 0])),
+            vec![Enter(vec![]), Enter(vec![0]), Enter(vec![0, 0])]
+        );
+        // sibling switch under a shared ancestor: only the leaves swap
+        assert_eq!(
+            hover_diff(Some(&[2, 0]), Some(&[2, 1])),
+            vec![Leave(vec![2, 0]), Enter(vec![2, 1])]
+        );
+        // leaving the scene: leave the chain deepest-first
+        assert_eq!(
+            hover_diff(Some(&[1]), None),
+            vec![Leave(vec![1]), Leave(vec![])]
+        );
+        // no change: nothing
+        assert_eq!(hover_diff(Some(&[0]), Some(&[0])), vec![]);
+    }
+
+    #[test]
+    fn pointer_switches_siblings_without_touching_shared_ancestor() {
+        use PointerEvent::{Enter, Leave};
+        let s = hit_scene();
+        let mut p = Pointer::new();
+        p.moved(&s, 15.0, 80.0); // onto the first pill [2,0]
+                                 // -> second pill [2,1]: shared Row [2] stays; only the pills swap.
+        assert_eq!(
+            p.moved(&s, 80.0, 80.0),
+            vec![Leave(vec![2, 0]), Enter(vec![2, 1])]
+        );
+    }
+
+    #[test]
+    fn pointer_press_sets_focus_and_misses_keep_it() {
+        let s = hit_scene();
+        let mut p = Pointer::new();
+        assert_eq!(p.press(&s, 15.0, 80.0), Some(vec![2, 0]));
+        assert_eq!(p.focused(), Some([2, 0].as_slice()));
+        // A press outside hits nothing and leaves focus untouched.
+        assert_eq!(p.press(&s, 500.0, 500.0), None);
+        assert_eq!(p.focused(), Some([2, 0].as_slice()));
+    }
+
+    #[test]
+    fn capture_keeps_target_during_drag_then_release_resyncs() {
+        let s = hit_scene();
+        let mut p = Pointer::new();
+        // press on the first pill: focus + capture, and keys go to it
+        assert_eq!(p.press(&s, 15.0, 80.0), Some(vec![2, 0]));
+        assert_eq!(p.captured(), Some([2, 0].as_slice()));
+        assert_eq!(p.key_target(), Some([2, 0].as_slice()));
+        // dragging far outside still targets the captured node (no leave)
+        assert_eq!(
+            p.moved(&s, 500.0, 500.0),
+            vec![PointerEvent::Move(vec![2, 0])]
+        );
+        assert_eq!(p.hover(), None, "hover is untouched during capture");
+        // release over the Text "B": capture clears, hover reconciles to geometry
+        p.release(&s, 100.0, 50.0);
+        assert_eq!(p.captured(), None);
+        assert_eq!(p.hover(), Some([1].as_slice()));
+    }
+
+    fn styled(style: Style) -> Node {
+        Node::boxed(Dir::Col, style, vec![])
+    }
+
+    #[test]
+    fn offset_translates_fill_and_hit() {
+        let red = [255, 0, 0, 255];
+        let white = [255, 255, 255, 255];
+        let node = styled(Style {
+            w: Some(4.0),
+            h: Some(4.0),
+            color: Some(red),
+            offset: (3.0, 2.0),
+            ..Default::default()
+        });
+        let pm = rasterize(&layout(&node), 10, 10, white);
+        assert_eq!(pm.pixel(0, 0), white, "origin is empty — the box moved");
+        assert_eq!(pm.pixel(3, 2), red, "fill shifted to the offset");
+        assert_eq!(pm.pixel(6, 5), red, "and spans its size from there");
+        // hit-testing mirrors the translate
+        assert_eq!(hit_test(&node, 4.0, 3.0), Some(vec![]));
+        assert_eq!(hit_test(&node, 1.0, 1.0), None);
+    }
+
+    #[test]
+    fn scale_grows_box_about_its_origin_and_hits() {
+        let red = [255, 0, 0, 255];
+        let white = [255, 255, 255, 255];
+        // a 4x4 box at (2,2) scaled 2x → 8x8 covering [2,10)
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(4.0),
+                h: Some(4.0),
+                color: Some(red),
+                offset: (2.0, 2.0),
+                scale: 2.0,
+                ..Default::default()
+            },
+            vec![],
+        );
+        let cmds = layout(&node);
+        assert_eq!(
+            cmds[0],
+            DrawCmd::Fill {
+                rect: rect(2.0, 2.0, 8.0, 8.0),
+                color: red,
+            },
+            "fill anchored at origin, size doubled"
+        );
+        let pm = rasterize(&cmds, 16, 16, white);
+        assert_eq!(pm.pixel(9, 9), red, "scaled box reaches to (10,10)");
+        assert_eq!(pm.pixel(11, 11), white, "but no further");
+        // hit-testing mirrors the scale: inside the grown bounds, outside past them
+        assert_eq!(hit_test(&node, 9.0, 9.0), Some(vec![]));
+        assert_eq!(hit_test(&node, 11.0, 11.0), None);
+    }
+
+    #[test]
+    fn scale_composes_with_child_offsets() {
+        // parent scale 2x; a child text at local (pad 1 → (1,1)) 2x2 should land
+        // at screen (2,2) with size 4x4.
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                pad: 1.0,
+                scale: 2.0,
+                ..Default::default()
+            },
+            vec![Node::text("x", 2.0, 2.0)],
+        );
+        let cmds = layout(&node);
+        assert_eq!(
+            cmds[0],
+            DrawCmd::Text {
+                x: 2.0,
+                y: 2.0,
+                w: 4.0,
+                h: 4.0,
+                content: "x".into()
+            }
+        );
+    }
+
+    #[test]
+    fn scale_scales_the_clip_rect() {
+        // clip and scale are each tested alone; their interaction is not. A
+        // clipping box that is also scaled must scale its PushClip rect with
+        // the subtree — otherwise children get confined to the wrong, unscaled
+        // region. Locks the PushClip arm of `scale_cmds`.
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(20.0),
+                h: Some(20.0),
+                clip: true,
+                scale: 2.0,
+                ..Default::default()
+            },
+            vec![Node::text("x", 2.0, 2.0)],
+        );
+        let cmds = layout(&node);
+        let clip = cmds
+            .iter()
+            .find_map(|c| match c {
+                DrawCmd::PushClip { rect } => Some(*rect),
+                _ => None,
+            })
+            .expect("a clipping box should emit a PushClip");
+        assert_eq!(
+            (clip.x, clip.y, clip.w, clip.h),
+            (0.0, 0.0, 40.0, 40.0),
+            "the clip rect must scale 2x about the origin with the subtree"
+        );
+    }
+
+    #[test]
+    fn rounded_fill_clips_corners_keeps_center() {
+        let red = [255, 0, 0, 255];
+        let white = [255, 255, 255, 255];
+        let node = styled(Style {
+            w: Some(20.0),
+            h: Some(20.0),
+            color: Some(red),
+            radius: 6.0,
+            ..Default::default()
+        });
+        let pm = rasterize(&layout(&node), 20, 20, white);
+        assert_eq!(
+            pm.pixel(0, 0),
+            white,
+            "corner should be clipped by the radius"
+        );
+        assert_eq!(pm.pixel(10, 10), red, "the center stays filled");
+    }
+
+    #[test]
+    fn border_strokes_edge_not_center() {
+        let blue = [0, 0, 255, 255];
+        let white = [255, 255, 255, 255];
+        let node = styled(Style {
+            w: Some(20.0),
+            h: Some(20.0),
+            border: Some((2.0, blue)),
+            ..Default::default()
+        });
+        let pm = rasterize(&layout(&node), 20, 20, white);
+        assert_eq!(pm.pixel(0, 10), blue, "the edge is stroked");
+        assert_eq!(
+            pm.pixel(10, 10),
+            white,
+            "the interior is untouched (no fill)"
+        );
+    }
+
+    #[test]
+    fn clip_confines_children_to_the_box() {
+        let green = [0, 200, 0, 255];
+        let white = [255, 255, 255, 255];
+        let child = styled(Style {
+            w: Some(40.0),
+            h: Some(40.0),
+            color: Some(green),
+            ..Default::default()
+        });
+        let parent = |clip| {
+            Node::boxed(
+                Dir::Col,
+                Style {
+                    w: Some(20.0),
+                    h: Some(20.0),
+                    clip,
+                    ..Default::default()
+                },
+                vec![child.clone()],
+            )
+        };
+
+        // Clipped: the oversized child is confined to the 20x20 parent.
+        let pm = rasterize(&layout(&parent(true)), 40, 40, white);
+        assert_eq!(pm.pixel(10, 10), green, "inside the clip stays painted");
+        assert_eq!(pm.pixel(30, 30), white, "outside the clip is cut away");
+
+        // Unclipped: the same child paints past the parent's bounds.
+        let pm2 = rasterize(&layout(&parent(false)), 40, 40, white);
+        assert_eq!(pm2.pixel(30, 30), green, "without clip the child overflows");
+    }
+
+    #[test]
+    fn image_blits_pixels_at_its_position() {
+        let white = [255, 255, 255, 255];
+        // 2x2 image: red, green / blue, black
+        let r = [255, 0, 0, 255];
+        let g = [0, 255, 0, 255];
+        let b = [0, 0, 255, 255];
+        let k = [0, 0, 0, 255];
+        let rgba: Vec<u8> = [r, g, b, k].concat();
+        // placed at (1,1) inside a padded box so the blit lands at an offset
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                pad: 1.0,
+                ..Default::default()
+            },
+            vec![Node::image(2, 2, rgba)],
+        );
+        let pm = rasterize(&layout(&node), 6, 6, white);
+        assert_eq!(pm.pixel(1, 1), r);
+        assert_eq!(pm.pixel(2, 1), g);
+        assert_eq!(pm.pixel(1, 2), b);
+        assert_eq!(pm.pixel(2, 2), k);
+        assert_eq!(
+            pm.pixel(4, 4),
+            white,
+            "nothing painted beyond the 2x2 image"
+        );
+    }
+}

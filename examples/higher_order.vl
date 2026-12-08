@@ -1,0 +1,12 @@
+// Functional list ops: map / filter / fold with closures.
+fn main() {
+  let xs = [1, 2, 3, 4, 5]
+  print("doubled", map(xs, |x| x * 2))
+  print("evens", filter(xs, |x| x % 2 == 0))
+  print("total", fold(xs, 0, |acc, x| acc + x))
+
+  // composed: sum of squares of odds
+  let odds = filter(xs, |x| x % 2 == 1)
+  let squares = map(odds, |x| x * x)
+  print("sumsq odds", fold(squares, 0, |a, x| a + x))
+}

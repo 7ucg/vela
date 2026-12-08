@@ -1,0 +1,23 @@
+[package]
+name = "vela-wasm"
+version = "0.1.0"
+edition = "2021"
+
+# M3 web target: the Vela core (parse -> compile -> VM) as a wasm module with a
+# one-import console bridge. Build for wasm only:
+#   cargo build -p vela-wasm --manifest-path crates/vela-wasm/Cargo.toml \
+#       --target wasm32-unknown-unknown --release
+# Excluded from the host workspace (cdylib + an unresolved host import won't
+# link for the native target).
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vela-parser = { path = "../vela-parser" }
+vela-compiler = { path = "../vela-compiler" }
+vela-bytecode = { path = "../vela-bytecode" }
+velavm = { path = "../velavm" }
+# register_pure() gives the browser the host-independent stdlib (len/range/
+# strings/lists/map/math/layout/hit_test); host-only natives are cfg'd out on wasm.
+vela-std = { path = "../vela-std" }

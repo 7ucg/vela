@@ -1,0 +1,22 @@
+// End-to-end: parse JSON config, score items on concurrent tasks, emit a report.
+// Exercises json, lists, closures, spawn/wait, sum, sort, json_stringify together.
+fn score(name) {
+  len(name) * 10
+}
+
+fn main() {
+  let cfg = json_parse("{\"items\": [\"ada\", \"linus\", \"grace\"]}") ?? map()
+  let items = cfg["items"]
+
+  // one scoring task per item, running cooperatively
+  let a = spawn(|| score(items[0]))
+  let b = spawn(|| score(items[1]))
+  let c = spawn(|| score(items[2]))
+  let scores = [wait(a), wait(b), wait(c)]
+
+  print("scores", scores)
+  print("total", sum(scores))
+
+  let report = { "total": sum(scores), "items": sort(items) }
+  print("report", json_stringify(report))
+}

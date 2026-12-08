@@ -1,0 +1,4 @@
+// a sibling module: examples/greet.vl, imported as `use greet`
+pub fn greet(name) {
+    join(["hello", name], " ")
+}

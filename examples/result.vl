@@ -1,0 +1,33 @@
+// Option / Result with `?` early-return and `??` coalesce
+fn safe_div(a: Int, b: Int) -> Result {
+  if b == 0 {
+    Err("division by zero")
+  } else {
+    Ok(a / b)
+  }
+}
+
+// `?` propagates the Err without unwrapping by hand
+fn ratio(a: Int, b: Int, c: Int) -> Result {
+  let first = safe_div(a, b)?
+  let second = safe_div(first, c)?
+  Ok(second)
+}
+
+fn head(xs) -> Option {
+  if len(xs) == 0 {
+    None
+  } else {
+    Some(xs[0])
+  }
+}
+
+fn main() {
+  print("ratio ok", ratio(100, 5, 2))     // Ok(10)
+  print("ratio err", ratio(100, 0, 2))    // Err("division by zero")
+
+  let xs = [7, 8, 9]
+  let empty = []
+  print("head xs", head(xs) ?? 0)          // 7
+  print("head empty", head(empty) ?? 0)    // 0
+}
