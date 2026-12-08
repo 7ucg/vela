@@ -1,0 +1,37 @@
+// An autocomplete demo: type to see matching country suggestions; click one to
+// fill the field. Built on autocomplete.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/autocomplete_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use autocomplete
+
+fn main() {
+  set_theme(dark_theme())
+
+  let items = ["Argentina", "Australia", "Austria", "Brazil", "Canada", "Chile", "China", "Germany"]
+  let w = 340
+
+  let results = ac_suggest("country", items)
+  ac_route("country", results)
+
+  // the field sits at x=40 (pad), y = 40 (pad) + 40 (title) + 16 (gap) = 96; the
+  // dropdown floats just below it
+  let page = {
+    "type": "col", "pad": 40, "gap": 16, "color": color_token("bg"), "w": 460, "h": 440,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Country", "w": w, "h": 40 },
+      text_input("country", "Type a country…", w, 52)
+    ]
+  }
+
+  let scene = {
+    "type": "stack", "w": 460, "h": 440, "main": "start", "cross": "start",
+    "children": [
+      page,
+      { "type": "col", "offset": [40, 156], "w": w, "children": [ ac_dropdown("country", results, w) ] }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

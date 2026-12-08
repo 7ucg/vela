@@ -1,0 +1,71 @@
+// autocomplete.vl — a typeahead field (Flutter's Autocomplete), in pure Vela. A
+// text field with a floating list of matching suggestions; picking one fills the
+// field. Combines widgets.vl's text_input with a filtered dropdown.
+//
+// Built on widgets.vl's text capture + hit-routing. The query is the field's
+// stored chars (id `id`); suggestion i carries id "<id>:opt<i>". The dropdown
+// floats, so place ac_dropdown() in a PAGE-LEVEL stack. Drive with ac_route().
+// Call per frame.
+
+use uitheme
+use widgets
+
+fn ac_value(id) { join(recall(id, []), "") }
+fn ac_set(id, text) { remember(id, split(text, "")) } // fill the field with a pick
+fn ac_opt_id(id, i) { join([id, ":opt", to_str(i)], "") }
+
+// Suggestions in `items` containing the query (case-insensitive). Empty query or
+// an exact single match → no suggestions (nothing to offer).
+fn ac_suggest(id, items) {
+  let q = lower(ac_value(id))
+  if q == "" {
+    []
+  } else {
+    let out = []
+    let i = 0
+    while i < len(items) {
+      if contains(lower(items[i]), q) { push(out, items[i]) }
+      i = i + 1
+    }
+    if len(out) == 1 && lower(out[0]) == q { [] } else { out } // hide once fully matched
+  }
+}
+
+// Per-frame routing: fill the field when a suggestion is clicked.
+fn ac_route(id, results) {
+  let hit = recall("ui_click", "")
+  let i = 0
+  while i < len(results) {
+    if hit == ac_opt_id(id, i) { ac_set(id, results[i]) }
+    i = i + 1
+  }
+}
+
+// True while focus is on the field OR on one of its option rows. Pressing an
+// option moves focus to it, so gating only on the field would remove the
+// dropdown before the release lands and the pick would never complete.
+fn ac_focus_in(id) {
+  let f = recall("ui_focus", "")
+  f == id || starts_with(f, join([id, ":opt"], ""))
+}
+
+// The floating suggestion list for `results`, `w` wide. Shown while the field or
+// an option holds focus and there are matches.
+fn ac_dropdown(id, results, w) {
+  if ac_focus_in(id) && len(results) > 0 {
+    let rows = []
+    let i = 0
+    while i < len(results) {
+      let oid = ac_opt_id(id, i)
+      let bg = if hovering(oid) { token("field_hi") } else { token("field") }
+      push(rows, {
+        "type": "row", "id": oid, "w": w, "h": 40, "pad": 14, "cross": "center", "color": hex_color(bg),
+        "children": [ { "type": "text", "color": color_token("text"), "content": results[i], "w": w - 28, "h": 20 } ]
+      })
+      i = i + 1
+    }
+    { "type": "col", "w": w, "radius": 10, "clip": true, "border": [1, 255, 255, 255, 30], "children": rows }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}
