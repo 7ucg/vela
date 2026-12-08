@@ -1,0 +1,20 @@
+// chatbubble.vl — chat message bubbles, in pure Vela. Incoming bubbles align left
+// in a neutral surface; outgoing (mine) align right in the accent colour, each
+// with a small timestamp. Pure render — stack several in a column for a thread.
+
+use uitheme
+
+// A bubble for `text` sent at `time`. `mine` right-aligns + accent-tints it.
+// `maxw` caps the bubble width.
+fn chat_bubble(text, time, mine, maxw) {
+  let bw = min(13 * len(text) + 28, maxw)
+  let bg = if mine { token("accent") } else { token("surface_hi") }
+  let fg = if mine { "#ffffff" } else { token("text") }
+  let tc = if mine { "#dfe6ff" } else { token("line") }
+  let bubble = { "type": "col", "w": bw, "pad": 12, "gap": 4, "radius": 14, "color": hex_color(bg),
+    "children": [
+      { "type": "text", "color": hex_color(fg), "content": text, "w": bw - 24, "h": 20 },
+      { "type": "text", "color": hex_color(tc), "content": time, "w": bw - 24, "h": 14 }
+    ] }
+  { "type": "row", "main": if mine { "end" } else { "start" }, "children": [ bubble ] }
+}

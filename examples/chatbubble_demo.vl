@@ -1,0 +1,23 @@
+// A chat demo: a short conversation thread with incoming and outgoing bubbles.
+// Built on chatbubble.vl + uitheme.vl.
+//   vela build --target web examples/chatbubble_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use chatbubble
+
+fn main() {
+  set_theme(dark_theme())
+
+  let mw = 320
+  let scene = {
+    "type": "col", "pad": 32, "gap": 12, "color": color_token("bg"), "w": 460, "h": 420,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Messages", "w": 400, "h": 36 },
+      chat_bubble("Hey, is the build green?", "09:41", false, mw),
+      chat_bubble("Yep — all 52 tests pass.", "09:42", true, mw),
+      chat_bubble("Nice. Ship it?", "09:42", false, mw),
+      chat_bubble("Already merged 🚀", "09:43", true, mw)
+    ]
+  }
+  scene
+}
