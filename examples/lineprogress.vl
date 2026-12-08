@@ -1,0 +1,28 @@
+// lineprogress.vl — a determinate linear progress bar (Flutter's
+// LinearProgressIndicator), in pure Vela. A rounded track with an accent fill
+// proportional to `value` (0.0‥1.0). Pure render — no state, no routing.
+
+use uitheme
+
+// A progress bar `w` wide, `h` tall, filled to `value` (clamped to 0‥1).
+fn line_progress(value, w, h) {
+  let v = clamp(value, 0.0, 1.0)
+  let fw = to_int(to_float(w) * v)
+  let fill = if fw > 0 {
+    [ { "type": "row", "w": fw, "h": h, "radius": h / 2, "color": color_token("accent") } ]
+  } else {
+    []
+  }
+  { "type": "stack", "w": w, "h": h, "radius": h / 2, "clip": true, "color": color_token("field"),
+    "children": fill }
+}
+
+// The bar with a right-aligned "NN%" label above it.
+fn line_progress_labelled(value, w, h) {
+  let pct = to_int(round(clamp(value, 0.0, 1.0) * 100.0))
+  { "type": "col", "w": w, "gap": 8,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": join([to_str(pct), "%"], ""), "w": w, "h": 20 },
+      line_progress(value, w, h)
+    ] }
+}

@@ -1,0 +1,28 @@
+// A linear-progress demo: three bars at fixed fills plus one that animates to
+// 100% and loops. Built on lineprogress.vl + uitheme.vl.
+//   vela build --target web examples/lineprogress_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use lineprogress
+
+fn main() {
+  set_theme(dark_theme())
+
+  // animate: frame() counts up; take a 0‥1 ramp over 180 frames and loop
+  let f = frame()
+  let phase = f - (f / 180) * 180
+  let anim_v = to_float(phase) / 180.0
+
+  let w = 360
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 28, "color": color_token("bg"), "w": 460, "h": 360,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Progress", "w": w, "h": 44 },
+      line_progress_labelled(0.25, w, 10),
+      line_progress_labelled(0.6, w, 10),
+      line_progress_labelled(anim_v, w, 10)
+    ]
+  }
+  scene
+}
