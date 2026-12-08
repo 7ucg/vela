@@ -1,0 +1,45 @@
+// breadcrumbs.vl — a breadcrumb trail, in pure Vela. A row of clickable path
+// segments joined by chevrons; clicking one "navigates" to it (records the
+// selected depth). The last crumb is the current page and is styled plain.
+//
+// Built on widgets.vl's hit-routing. The selected index lives under "<id>.sel"
+// (defaults to the last crumb). Crumb i carries id "<id>:c<i>". Drive with
+// crumb_route(). Call per frame.
+
+use uitheme
+use widgets
+
+fn crumb_id(id, i) { join([id, ":c", to_str(i)], "") }
+fn crumb_sel(id, n) { recall(join([id, ".sel"], ""), n - 1) } // default: last crumb
+
+// Per-frame routing: select a crumb when clicked.
+fn crumb_route(id, crumbs) {
+  let i = 0
+  while i < len(crumbs) {
+    if clicked(crumb_id(id, i)) { remember(join([id, ".sel"], ""), i) }
+    i = i + 1
+  }
+}
+
+// The trail row: each crumb then a "›" separator, except after the last. The
+// selected crumb is accent-coloured; earlier ones are dimmer and clickable.
+fn breadcrumbs(id, crumbs) {
+  let sel = crumb_sel(id, len(crumbs))
+  let kids = []
+  let i = 0
+  while i < len(crumbs) {
+    let cur = i == sel
+    let fg = if cur { token("accent") } else { if hovering(crumb_id(id, i)) { token("text") } else { token("line") } }
+    let tw = 12 * len(crumbs[i]) + 16
+    push(kids, {
+      "type": "row", "id": crumb_id(id, i), "h": 30, "pad": 6, "cross": "center",
+      "children": [ { "type": "text", "color": hex_color(fg), "content": crumbs[i], "w": tw, "h": 20 } ]
+    })
+    if i < len(crumbs) - 1 {
+      push(kids, { "type": "row", "h": 30, "cross": "center",
+        "children": [ { "type": "text", "color": hex_color(token("line")), "content": "›", "w": 14, "h": 20 } ] })
+    }
+    i = i + 1
+  }
+  { "type": "row", "cross": "center", "children": kids }
+}

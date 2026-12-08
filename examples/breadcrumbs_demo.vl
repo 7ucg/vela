@@ -1,0 +1,27 @@
+// A breadcrumbs demo: a path trail you can click to jump to any level; the
+// current level shows below. Built on breadcrumbs.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/breadcrumbs_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use breadcrumbs
+
+fn main() {
+  set_theme(dark_theme())
+
+  let crumbs = ["Home", "Projects", "Vela", "examples"]
+  crumb_route("nav", crumbs)
+  let sel = crumb_sel("nav", len(crumbs))
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 26, "color": color_token("bg"), "w": 520, "h": 240,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Breadcrumbs", "w": 400, "h": 40 },
+      breadcrumbs("nav", crumbs),
+      { "type": "text", "color": hex_color(token("accent")),
+        "content": join(["at: ", crumbs[sel]], ""), "w": 400, "h": 26 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
