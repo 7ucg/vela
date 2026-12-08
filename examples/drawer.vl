@@ -1,0 +1,61 @@
+// drawer.vl — a navigation drawer (Flutter's Drawer), in pure Vela. A dimmed
+// scrim over the page with a panel that slides in from the left edge, holding a
+// column of items.
+//
+// Built on widgets.vl's hit-routing and anim.vl's easing — the horizontal twin
+// of bottomsheet.vl. Place the returned node LAST in your page-level stack.
+// Drive it with:
+//   if clicked("menu")         { drawer_open("nav") }
+//   if clicked("nav.scrim")    { drawer_close("nav") }   // tap outside to close
+// Call per frame.
+
+use uitheme
+use anim
+
+// Open drawer `id` and start its slide-in.
+fn drawer_open(id) {
+  remember(id, true)
+  reset(id)
+}
+
+// Close drawer `id`.
+fn drawer_close(id) { remember(id, false) }
+
+// Is drawer `id` open?
+fn drawer_is_open(id) { recall(id, false) }
+
+// The overlay for drawer `id`: scrim + a `panel_w`-wide panel holding `body`,
+// sized to cover a `w`×`h` page. Renders nothing while closed.
+// shortcut: close is instant (no exit slide); add a closing-phase timer like
+// toast.vl if an exit animation is needed.
+fn drawer(id, body, w, h, panel_w) {
+  if recall(id, false) {
+    let t = anim(id, 14)
+    let dx = lerp(0 - panel_w, 0, ease_out(t)) // slide from fully left → resting
+    {
+      "type": "stack", "w": w, "h": h, "main": "start", "cross": "start",
+      "children": [
+        // dimmed scrim — tapping it closes the drawer
+        { "type": "col", "id": join([id, ".scrim"], ""), "w": w, "h": h, "color": [0, 0, 0, 140] },
+        // the panel, pinned to the left edge and slid in by `dx`
+        {
+          "type": "col", "w": panel_w, "h": h, "pad": 20, "gap": 10,
+          "offset": [dx, 0], "color": hex_color(token("field")),
+          "children": [body]
+        }
+      ]
+    }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}
+
+// A single drawer entry `w` wide carrying id `id` and `label`, tinted on hover.
+fn drawer_item(id, label, w) {
+  let bg = if hovering(id) { token("field_hi") } else { token("field") }
+  {
+    "type": "row", "id": id, "w": w, "h": 48, "pad": 14, "radius": 10,
+    "cross": "center", "color": hex_color(bg),
+    "children": [ { "type": "text", "color": color_token("text"), "content": label, "w": w - 28, "h": 22 } ]
+  }
+}

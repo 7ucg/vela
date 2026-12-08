@@ -1,0 +1,58 @@
+// A navigation-drawer demo: a menu button opens a panel that slides in from the
+// left; tap the scrim to close, or an item to select it. Built on drawer.vl.
+//   vela build --target web examples/drawer_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use drawer
+
+fn main() {
+  set_theme(dark_theme())
+
+  let w = 500
+  let h = 440
+  let pw = 240
+
+  let items = ["Home", "Profile", "Settings"]
+  let n = len(items)
+
+  // routing: open on the menu button, close on scrim; select an item
+  if clicked("menu") { drawer_open("nav") }
+  if clicked("nav.scrim") { drawer_close("nav") }
+  let hit = recall("ui_click", "")
+  let i = 0
+  while i < n {
+    if hit == join(["nav.item.", items[i]], "") {
+      remember("picked", items[i])
+      drawer_close("nav")
+    }
+    i = i + 1
+  }
+
+  let picked = recall("picked", "Home")
+
+  let page = {
+    "type": "col", "pad": 28, "gap": 22, "color": color_token("bg"), "w": w, "h": h,
+    "children": [
+      button("menu", "☰ Menu", 140, 48),
+      { "type": "text", "color": color_token("text"),
+        "content": join(["page: ", picked], ""), "w": 400, "h": 40 }
+    ]
+  }
+
+  // build the drawer body: a header + the items
+  let kids = [ { "type": "text", "color": color_token("text"), "content": "Velora", "w": pw - 40, "h": 40 } ]
+  let k = 0
+  while k < n {
+    push(kids, drawer_item(join(["nav.item.", items[k]], ""), items[k], pw - 40))
+    k = k + 1
+  }
+  let body = { "type": "col", "w": pw - 40, "gap": 10, "children": kids }
+
+  let scene = {
+    "type": "stack", "w": w, "h": h,
+    "children": [ page, drawer("nav", body, w, h, pw) ]
+  }
+  ui_tick(scene)
+  scene
+}
