@@ -1,0 +1,43 @@
+// A bottom-navigation demo: a bar of destinations switching the page body.
+// Built on bottomnav.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/bottomnav_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use bottomnav
+
+fn main() {
+  set_theme(dark_theme())
+
+  let glyphs = ["⌂", "⚲", "✦", "☰"]
+  let labels = ["Home", "Search", "Saved", "Menu"]
+  let n = len(labels)
+
+  let hit = recall("ui_click", "")
+  let i = 0
+  while i < n {
+    if hit == nav_cell("tab", i) { remember("tab", i) }
+    i = i + 1
+  }
+
+  let cur = nav_value("tab")
+  let w = 460
+  let h = 420
+
+  let scene = {
+    "type": "col", "color": color_token("bg"), "w": w, "h": h,
+    "children": [
+      {
+        "type": "col", "flex": 1, "w": w, "pad": 40, "gap": 12, "main": "center", "cross": "center",
+        "children": [
+          { "type": "text", "color": color_token("text"), "content": labels[cur], "w": 300, "h": 56 },
+          { "type": "text", "color": color_token("text"),
+            "content": join(["tab ", to_str(cur + 1), " of ", to_str(n)], ""), "w": 300, "h": 28 }
+        ]
+      },
+      bottom_nav("tab", glyphs, labels, w)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

@@ -1,0 +1,47 @@
+// bottomnav.vl — a bottom navigation bar (Flutter's NavigationBar /
+// BottomNavigationBar), in pure Vela. A row of destinations, each a glyph over a
+// label; the selected one is tinted with the accent color.
+//
+// Built on widgets.vl's hit-routing: destination i carries id "<id>:<i>", the
+// selection is stored under `id` as the chosen index. Wire taps in the program:
+//   let hit = recall("ui_click", "")
+//   ... if hit == nav_cell(id, i) { remember(id, i) }
+// Call per frame. Place it as the last row of a column, or pinned bottom in a stack.
+
+use uitheme
+
+// The id of destination `i` within bar `id`.
+fn nav_cell(id, i) { join([id, ":", to_str(i)], "") }
+
+// Which destination index is selected (default 0).
+fn nav_value(id) { recall(id, 0) }
+
+// A bottom nav bar `w` wide over parallel `glyphs` and `labels` lists. Equal-
+// width destinations; the selected one (stored index) is accent-tinted.
+fn bottom_nav(id, glyphs, labels, w) {
+  let n = len(labels)
+  let sel = recall(id, 0)
+  let cw = w / n
+
+  let cells = []
+  let i = 0
+  while i < n {
+    let on = i == sel
+    let fg = if on { token("accent") }
+             else { if hovering(nav_cell(id, i)) { token("text") } else { token("field_hi") } }
+    push(cells, {
+      "type": "col", "id": nav_cell(id, i), "w": cw, "h": 64, "gap": 4, "pad": 8,
+      "main": "center", "cross": "center",
+      "children": [
+        { "type": "text", "color": hex_color(fg), "content": glyphs[i], "w": cw - 16, "h": 24 },
+        { "type": "text", "color": hex_color(fg), "content": labels[i], "w": cw - 16, "h": 16 }
+      ]
+    })
+    i = i + 1
+  }
+
+  {
+    "type": "row", "w": w, "h": 64, "color": hex_color(token("field")),
+    "border": [1, 255, 255, 255, 20], "children": cells
+  }
+}
