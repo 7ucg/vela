@@ -1112,8 +1112,12 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
             }
             Ok(Node::image(w, h, rgba))
         }
-        "row" | "col" => {
-            let dir = if ty == "row" { Dir::Row } else { Dir::Col };
+        "row" | "col" | "stack" => {
+            let dir = match ty.as_str() {
+                "row" => Dir::Row,
+                "stack" => Dir::Stack,
+                _ => Dir::Col,
+            };
             let gap = map_field(v, "gap")
                 .map(|x| as_f32(&x))
                 .transpose()?

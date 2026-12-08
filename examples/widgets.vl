@@ -224,3 +224,40 @@ fn card(child, w) {
 fn divider(w) {
   { "type": "col", "w": w, "h": 2, "radius": 1, "color": color_token("line") }
 }
+
+// A modal dialog (Flutter's showDialog): a dimming scrim covering the whole
+// w×h area with `child` floated in its center, stacked on top. Uses the
+// engine's Stack — the scrim and the card share one origin, painted in order,
+// and center alignment positions the (smaller) card while the full-size scrim
+// stays put. Render it as the last child of your page so it sits above
+// everything. Pair it with a program check like: if clicked("scrim") { close }.
+fn dialog(id, child, w, h) {
+  {
+    "type": "stack", "w": w, "h": h, "main": "center", "cross": "center",
+    "children": [
+      // the scrim: a translucent black sheet that also eats clicks (its id lets
+      // the program dismiss the dialog when the backdrop is tapped)
+      { "type": "col", "id": id, "w": w, "h": h, "color": [0, 0, 0, 140] },
+      // the dialog surface, centered by the stack's alignment
+      card(child, 420)
+    ]
+  }
+}
+
+// A badge (Flutter's Badge): `child` with a small count/dot pinned to its
+// top-right corner. Stacked — child at the origin, badge aligned to the top
+// (main:start) and right (cross:end). `w`/`h` must match the child's size so
+// the stack hugs it and the badge lands on the corner.
+fn badge(child, label, w, h) {
+  {
+    "type": "stack", "w": w, "h": h, "main": "start", "cross": "end",
+    "children": [
+      child,
+      {
+        "type": "col", "w": 30, "h": 30, "radius": 15, "pad": 6,
+        "color": color_token("accent"),
+        "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": label, "w": 18, "h": 18 } ]
+      }
+    ]
+  }
+}

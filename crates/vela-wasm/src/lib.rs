@@ -270,7 +270,10 @@ pub unsafe extern "C" fn vela_render_vlb(ptr: *const u8, len: usize) -> i32 {
     register_reactive(&mut vm);
     let scene = match vm.run() {
         Ok(s) => s,
-        Err(_) => return 3,
+        Err(e) => {
+            host_print(&format!("RUNTIME ERROR: {}", e));
+            return 3;
+        }
     };
     match vela_std::layout_json(&scene) {
         Ok(json) => {

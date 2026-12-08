@@ -1,0 +1,55 @@
+// A Stack demo: a notification badge pinned to a button's corner, and a modal
+// dialog floated over the whole page on a dimming scrim. Both are built on the
+// engine's new Stack layout (shared-origin, z-ordered children) via widgets.vl.
+//   vela build --target web examples/stack_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+
+fn main() {
+  set_theme(dark_theme())
+
+  // act on last frame's clicks: open on the button, dismiss on the scrim
+  let hit = recall("ui_click", "")
+  if hit == "open" { remember("open", true) }
+  if hit == "close" { remember("open", false) }
+  if hit == "scrim" { remember("open", false) }
+  if hit == "bell" { remember("seen", recall("seen", 0) + 1) }
+  remember("ui_click", "")
+
+  let open = recall("open", false)
+  let seen = recall("seen", 3)
+
+  // the ordinary page content
+  let page = {
+    "type": "col", "pad": 44, "gap": 28, "color": color_token("bg"), "w": 760, "h": 520,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Stack", "w": 600, "h": 56 },
+      { "type": "text", "color": color_token("text"),
+        "content": "a badge rides the button's corner; the dialog floats on a scrim",
+        "w": 660, "h": 32 },
+      // a bell button wearing a live count badge (Stack: child + corner overlay)
+      badge(button("bell", "Notifications", 320, 96), to_str(seen), 320, 96),
+      button("open", "Open dialog", 320, 96)
+    ]
+  }
+
+  // overlay the whole viewport: page underneath, dialog (when open) on top
+  let layers = [page]
+  if open {
+    push(layers, dialog("scrim", {
+      "type": "col", "gap": 20,
+      "children": [
+        { "type": "text", "color": color_token("text"), "content": "Delete everything?", "w": 360, "h": 40 },
+        { "type": "text", "color": color_token("text"),
+          "content": "This cannot be undone. Tap the backdrop or the button to dismiss.",
+          "w": 360, "h": 56 },
+        button("close", "Got it", 360, 72)
+      ]
+    }, 760, 520))
+  }
+
+  let scene = { "type": "stack", "w": 760, "h": 520, "children": layers }
+  ui_tick(scene)
+  scene
+}

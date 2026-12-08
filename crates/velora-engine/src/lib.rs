@@ -10,6 +10,10 @@
 pub enum Dir {
     Row,
     Col,
+    /// Overlay: all children share the box's origin and are painted in order
+    /// (later = on top), like Flutter's Stack. `cross` aligns them horizontally,
+    /// `main` vertically. Enables overlays, dialogs and badges.
+    Stack,
 }
 
 /// How children are positioned within free space along an axis. `Start` is the
@@ -229,6 +233,11 @@ pub fn measure(node: &Node) -> Size {
                     sizes.iter().map(|s| s.w).fold(0.0, f32::max),
                     sizes.iter().map(|s| s.h).sum::<f32>() + gaps,
                 ),
+                // overlay: the box is as big as its largest child on each axis
+                Dir::Stack => (
+                    sizes.iter().map(|s| s.w).fold(0.0, f32::max),
+                    sizes.iter().map(|s| s.h).fold(0.0, f32::max),
+                ),
             };
             let pad2 = style.pad * 2.0;
             Size {
@@ -272,6 +281,25 @@ fn child_places(dir: Dir, style: &Style, children: &[Node], size: Size) -> Vec<C
     let inner_w = size.w - style.pad * 2.0;
     let inner_h = size.h - style.pad * 2.0;
     let child_sizes: Vec<Size> = children.iter().map(measure).collect();
+    // overlay: every child sits at the box origin, aligned within it (cross = x,
+    // main = y); later children paint on top. No gap, flex or main-advance.
+    if let Dir::Stack = dir {
+        let al = |a: Align, slack: f32| match a {
+            Align::Center => slack / 2.0,
+            Align::End => slack,
+            Align::Start | Align::Stretch => 0.0,
+        };
+        return children
+            .iter()
+            .zip(&child_sizes)
+            .map(|(_, cs)| ChildPlace {
+                dx: style.pad + al(style.cross, inner_w - cs.w),
+                dy: style.pad + al(style.main, inner_h - cs.h),
+                fw: None,
+                fh: None,
+            })
+            .collect();
+    }
     let gaps = if children.is_empty() {
         0.0
     } else {
@@ -279,11 +307,11 @@ fn child_places(dir: Dir, style: &Style, children: &[Node], size: Size) -> Vec<C
     };
     let avail_main = match dir {
         Dir::Row => inner_w,
-        Dir::Col => inner_h,
+        _ => inner_h,
     };
     let intrinsic_main = |cs: &Size| match dir {
         Dir::Row => cs.w,
-        Dir::Col => cs.h,
+        _ => cs.h,
     };
     // flex: weighted children split the main space left after the inflexible
     // children and gaps, in proportion to their weight.
@@ -325,7 +353,7 @@ fn child_places(dir: Dir, style: &Style, children: &[Node], size: Size) -> Vec<C
     for ((child, cs), &em) in children.iter().zip(&child_sizes).zip(&eff_main) {
         let (child_cross, avail_cross) = match dir {
             Dir::Row => (cs.h, inner_h),
-            Dir::Col => (cs.w, inner_w),
+            _ => (cs.w, inner_w),
         };
         // cross offset, plus (for Stretch) a forced cross size to fill the box
         let (cross_off, cross_forced) = match style.cross {
@@ -337,7 +365,7 @@ fn child_places(dir: Dir, style: &Style, children: &[Node], size: Size) -> Vec<C
         let cross = style.pad + cross_off;
         let (dx, dy) = match dir {
             Dir::Row => (main_cursor, cross),
-            Dir::Col => (cross, main_cursor),
+            _ => (cross, main_cursor),
         };
         // force the flex child's main-axis size and, under Stretch, every
         // child's cross-axis size; otherwise keep the intrinsic size.
@@ -346,13 +374,13 @@ fn child_places(dir: Dir, style: &Style, children: &[Node], size: Size) -> Vec<C
         if node_flex(child) > 0.0 {
             match dir {
                 Dir::Row => fw = Some(em),
-                Dir::Col => fh = Some(em),
+                _ => fh = Some(em),
             }
         }
         if let Some(cf) = cross_forced {
             match dir {
                 Dir::Row => fh = Some(cf),
-                Dir::Col => fw = Some(cf),
+                _ => fw = Some(cf),
             }
         }
         out.push(ChildPlace { dx, dy, fw, fh });
@@ -563,12 +591,19 @@ fn hit(
     }
     // map the point back into this box's unscaled child space
     let (lpx, lpy) = (x + (px - x) / s, y + (py - y) / s);
-    // same placement as place(), so clicks land where pixels do
-    for (i, (child, p)) in children
+    // same placement as place(), so clicks land where pixels do. Stack children
+    // overlap, so the last-painted (topmost) one wins: test them back-to-front.
+    let places: Vec<(usize, (&Node, ChildPlace))> = children
         .iter()
         .zip(child_places(*dir, style, children, size))
         .enumerate()
-    {
+        .collect();
+    let ordered: Vec<_> = if let Dir::Stack = dir {
+        places.into_iter().rev().collect()
+    } else {
+        places
+    };
+    for (i, (child, p)) in ordered {
         if let Some(mut path) = hit(child, x + p.dx, y + p.dy, p.fw, p.fh, lpx, lpy) {
             let mut full = vec![i];
             full.append(&mut path);
@@ -1758,6 +1793,60 @@ mod tests {
         // click in the centered child routes to it; the old top-left spot does not
         assert_eq!(hit_test(&root, 50.0, 50.0), Some(vec![0]));
         assert_eq!(hit_test(&root, 5.0, 5.0), Some(vec![]));
+    }
+
+    #[test]
+    fn stack_overlaps_children_and_topmost_wins_hits() {
+        // a Stack shares one origin across children, painting them in order
+        // (z-order). Here a full 100x100 background with a 40x40 overlay on top.
+        let bg = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(100.0),
+                h: Some(100.0),
+                color: Some([1, 1, 1, 255]),
+                ..Default::default()
+            },
+            vec![],
+        );
+        let overlay = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(40.0),
+                h: Some(40.0),
+                color: Some([2, 2, 2, 255]),
+                ..Default::default()
+            },
+            vec![],
+        );
+        let root = Node::boxed(
+            Dir::Stack,
+            Style {
+                w: Some(100.0),
+                h: Some(100.0),
+                ..Default::default()
+            },
+            vec![bg, overlay],
+        );
+        // both children sit at the same top-left origin
+        let cmds = layout(&root);
+        let fills: Vec<_> = cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::Fill { rect, .. } => Some(*rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(fills[0], rect(0.0, 0.0, 100.0, 100.0), "background fills");
+        assert_eq!(
+            fills[1],
+            rect(0.0, 0.0, 40.0, 40.0),
+            "overlay at same origin"
+        );
+        // where they overlap, the topmost (overlay, index 1) takes the hit
+        assert_eq!(hit_test(&root, 10.0, 10.0), Some(vec![1]));
+        // outside the overlay, the background (index 0) takes it
+        assert_eq!(hit_test(&root, 70.0, 70.0), Some(vec![0]));
     }
 
     #[test]
