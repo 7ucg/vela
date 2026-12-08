@@ -1,0 +1,31 @@
+// An empty-state demo: a placeholder with a glyph, message and action button;
+// clicking the button records a count. Built on emptystate.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/emptystate_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use emptystate
+
+fn main() {
+  set_theme(dark_theme())
+
+  if clicked("add") { remember("n", recall("n", 0) + 1) }
+  let n = recall("n", 0)
+
+  let body = if n == 0 {
+    empty_state("add", "📭", "No messages yet", "Start a new conversation.", "New message", 400)
+  } else {
+    { "type": "col", "w": 400, "pad": 32, "gap": 10, "main": "center", "cross": "center",
+      "children": [
+        { "type": "text", "color": color_token("text"), "content": join([to_str(n), " message(s) composed"], ""), "w": 340, "h": 30 },
+        button("add", "New message", 180, 44)
+      ] }
+  }
+
+  let scene = {
+    "type": "col", "pad": 30, "color": color_token("bg"), "w": 460, "h": 360, "main": "center", "cross": "center",
+    "children": [ body ]
+  }
+  ui_tick(scene)
+  scene
+}
