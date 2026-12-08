@@ -1,0 +1,23 @@
+// statcard.vl — a KPI stat card, in pure Vela. A label, a large value, and a
+// delta badge whose colour and arrow follow the sign (green ▲ up, red ▼ down).
+// Pure render — no state. Lay several in a row for a dashboard strip.
+
+use uitheme
+
+// One card `w` wide: `label` on top, `value` large, `delta` (e.g. "+12%") badged.
+// `up` picks the arrow + colour (true = ▲ green, false = ▼ red).
+fn stat_card(label, value, delta, up, w) {
+  let tint = if up { "#22c55e" } else { "#ef4444" }
+  let arrow = if up { "▲" } else { "▼" }
+  { "type": "col", "w": w, "pad": 20, "gap": 10, "radius": 14, "color": color_token("surface"),
+    "border": token("border"),
+    "children": [
+      { "type": "text", "color": hex_color(token("line")), "content": label, "w": w - 40, "h": 18 },
+      { "type": "text", "color": color_token("text"), "content": value, "w": w - 40, "h": 40 },
+      { "type": "row", "gap": 6, "cross": "center",
+        "children": [
+          { "type": "text", "color": hex_color(tint), "content": arrow, "w": 16, "h": 18 },
+          { "type": "text", "color": hex_color(tint), "content": delta, "w": w - 70, "h": 18 }
+        ] }
+    ] }
+}

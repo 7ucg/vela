@@ -1,0 +1,24 @@
+// A stat-card demo: a dashboard strip of three KPI cards with up/down deltas.
+// Built on statcard.vl + uitheme.vl.
+//   vela build --target web examples/statcard_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use statcard
+
+fn main() {
+  set_theme(dark_theme())
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 24, "color": color_token("bg"), "w": 620, "h": 260,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Overview", "w": 400, "h": 40 },
+      { "type": "row", "gap": 18,
+        "children": [
+          stat_card("Revenue", "$48.2k", "12.4%", true, 180),
+          stat_card("Users", "3,910", "3.1%", true, 180),
+          stat_card("Churn", "2.8%", "0.6%", false, 180)
+        ] }
+    ]
+  }
+  scene
+}
