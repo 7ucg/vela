@@ -1,0 +1,37 @@
+// avatargroup.vl — a stack of overlapping avatars (Flutter's avatar stack /
+// AvatarGlow cluster), in pure Vela. Circular initials chips overlapping left to
+// right, with a "+N" chip when more people remain than fit.
+//
+// Pure layout, no interaction. Pass parallel `initials` / `tints` lists.
+
+use uitheme
+
+fn ag_chip(txt, tint, x, size) {
+  { "type": "row", "w": size, "h": size, "radius": size / 2, "offset": [x, 0],
+    "main": "center", "cross": "center", "color": hex_color(tint),
+    "border": [3, 18, 18, 24, 255], // ring in the bg color so overlaps read as separate
+    "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": txt, "w": size - 16, "h": 18 } ] }
+}
+
+// An avatar cluster: up to `max` of `initials` (with `tints`), each `size` px,
+// overlapping; a "+N" chip caps the rest.
+fn avatar_group(initials, tints, max, size) {
+  let n = len(initials)
+  let shown = min(n, max)
+  let step = size - size / 3 // overlap by a third
+
+  let kids = []
+  let i = 0
+  while i < shown {
+    push(kids, ag_chip(initials[i], tints[i], i * step, size))
+    i = i + 1
+  }
+  if n > max {
+    let extra = n - max
+    push(kids, ag_chip(join(["+", to_str(extra)], ""), token("field_hi"), shown * step, size))
+  }
+
+  let slots = if n > max { shown + 1 } else { shown }
+  { "type": "stack", "w": (slots - 1) * step + size, "h": size,
+    "main": "start", "cross": "start", "children": kids }
+}

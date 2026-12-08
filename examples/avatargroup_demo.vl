@@ -1,0 +1,25 @@
+// An avatar-group demo: an overlapping cluster with a +N overflow chip. Built on
+// avatargroup.vl + uitheme.vl.
+//   vela build --target web examples/avatargroup_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use avatargroup
+
+fn main() {
+  set_theme(dark_theme())
+
+  let initials = ["AL", "AT", "GH", "ED", "KN", "JV"]
+  let tints = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899"]
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 30, "color": color_token("bg"), "w": 460, "h": 260,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Collaborators", "w": 360, "h": 44 },
+      avatar_group(initials, tints, 4, 56),
+      { "type": "text", "color": hex_color(token("field_hi")),
+        "content": join([to_str(len(initials)), " people"], ""), "w": 360, "h": 26 }
+    ]
+  }
+  scene
+}
