@@ -1055,7 +1055,10 @@ fn as_f32(v: &Value) -> Result<f32, String> {
     }
 }
 
-fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
+/// Convert a Vela scene description (a `Map` tree: `{"type":"col"/"row"/"text"/
+/// "image", ...}`) into a `velora_engine::Node`. Public so a host (e.g.
+/// `vela-host`) can render the scene a `.vl` program returns.
+pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
     use velora_engine::{Dir, Node, Style};
     let ty = match map_field(v, "type") {
         Some(Value::Str(s)) => (*s).clone(),

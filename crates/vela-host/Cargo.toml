@@ -1,0 +1,24 @@
+[package]
+name = "vela-host"
+version = "0.1.0"
+edition = "2021"
+
+# The desktop host: run a .vl program, render the Velora scene its main() returns
+# into a real window via velora-gpu. Ties the language (velavm + stdlib) to the
+# GPU backend, so it's kept out of the fast M1 workspace (pulls in all of wgpu).
+# Build/run on its own:
+#   cargo run --manifest-path crates/vela-host/Cargo.toml -- crates/vela-host/app.vl
+
+[[bin]]
+name = "vela-host"
+path = "src/main.rs"
+
+[dependencies]
+vela-parser = { path = "../vela-parser" }
+vela-compiler = { path = "../vela-compiler" }
+velavm = { path = "../velavm" }
+vela-std = { path = "../vela-std" }
+velora-engine = { path = "../velora-engine" }
+velora-gpu = { path = "../velora-gpu" }
+winit = "0.30"
+pollster = "1"

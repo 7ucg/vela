@@ -2,7 +2,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["spikes/wgpu-mobile", "spikes/vm-spikes", "crates/velora-gpu", "crates/vela-wasm"]
+exclude = ["spikes/wgpu-mobile", "spikes/vm-spikes", "crates/velora-gpu", "crates/vela-wasm", "crates/vela-host"]
 
 [workspace.package]
 version = "0.1.0"

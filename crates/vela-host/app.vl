@@ -1,0 +1,41 @@
+// A Vela program that describes a UI and RETURNS the scene from main().
+// vela-host runs this, then renders the returned scene into a window.
+// (Unlike examples/*.vl, which call layout() and print — here the host lays out.)
+
+fn card(title, body) {
+  {
+    "type": "col",
+    "w": 220,
+    "pad": 12,
+    "gap": 8,
+    "radius": 8,
+    "color": hex_color("#1c1e2a"),
+    "children": [
+      { "type": "text", "content": title, "w": 196, "h": 20 },
+      { "type": "row", "w": 196, "h": 1, "color": hex_color("#3a3d4a"), "children": [] },
+      { "type": "text", "content": body, "w": 196, "h": 16 },
+      {
+        "type": "row",
+        "gap": 8,
+        "children": [
+          { "type": "row", "w": 72, "h": 30, "radius": 6, "color": hex_color("#3c78c8"), "children": [] },
+          { "type": "row", "w": 72, "h": 30, "radius": 6, "color": hex_color("#2c8c6e"), "children": [] }
+        ]
+      }
+    ]
+  }
+}
+
+fn main() {
+  // the last expression is main's return value — the scene the host renders
+  {
+    "type": "col",
+    "pad": 16,
+    "gap": 12,
+    "color": hex_color("#12121a"),
+    "children": [
+      card("Velora", "Rendered from a .vl program"),
+      card("velavm", "Driving the UI on the GPU")
+    ]
+  }
+}
