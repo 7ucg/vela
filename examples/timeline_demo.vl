@@ -1,0 +1,22 @@
+// A timeline demo: a vertical list of order events, progress up to `current`.
+// Built on timeline.vl + uitheme.vl.
+//   vela build --target web examples/timeline_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use timeline
+
+fn main() {
+  set_theme(dark_theme())
+
+  let titles = ["Ordered", "Packed", "Shipped", "Delivered"]
+  let subs = ["Dec 1, 10:12", "Dec 1, 18:40", "Dec 2, 09:05", "Est. Dec 4"]
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 20, "color": color_token("bg"), "w": 400, "h": 420,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Order status", "w": 320, "h": 44 },
+      timeline(titles, subs, 2) // done through "Shipped"
+    ]
+  }
+  scene
+}

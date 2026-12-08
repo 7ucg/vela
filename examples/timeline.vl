@@ -1,0 +1,49 @@
+// timeline.vl — a vertical timeline (Flutter's Timeline / vertical Stepper), in
+// pure Vela. A column of events, each with a dot on a connector rail and a
+// title + subtitle; events up to `current` read as done (accent).
+//
+// Pure layout, no interaction needed. Pass parallel `titles` and `subs` lists.
+// The connector line is a flex-tall bar under each dot (omitted on the last row),
+// so it stretches to meet the next dot.
+
+use uitheme
+
+fn tl_dot(done) {
+  let c = if done { token("accent") } else { token("field_hi") }
+  { "type": "col", "w": 18, "h": 18, "radius": 9, "color": hex_color(c),
+    "border": [2, 255, 255, 255, 40] }
+}
+
+// One timeline row: a rail (dot + line) beside the title/subtitle content.
+fn tl_item(title, sub, done, line_done, last) {
+  let rail_kids = [ tl_dot(done) ]
+  if !last {
+    let lc = if line_done { token("accent") } else { token("field") }
+    push(rail_kids, { "type": "col", "w": 3, "flex": 1, "radius": 2, "color": hex_color(lc) })
+  }
+  // explicit height so the flex line fills from the dot down to the next row
+  let rail = { "type": "col", "w": 24, "h": 64, "cross": "center", "children": rail_kids }
+
+  let content = {
+    "type": "col", "flex": 1, "gap": 2, "pad": 4,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": title, "w": 260, "h": 24 },
+      { "type": "text", "color": hex_color(token("field_hi")), "content": sub, "w": 260, "h": 20 }
+    ]
+  }
+
+  { "type": "row", "h": 64, "gap": 14, "cross": "start", "children": [ rail, content ] }
+}
+
+// A timeline over parallel `titles` / `subs`, with events 0..current done.
+fn timeline(titles, subs, current) {
+  let n = len(titles)
+  let items = []
+  let i = 0
+  while i < n {
+    let last = i == n - 1
+    push(items, tl_item(titles[i], subs[i], i <= current, i < current, last))
+    i = i + 1
+  }
+  { "type": "col", "children": items }
+}
