@@ -1,0 +1,50 @@
+// profilecard.vl — a user profile card, in pure Vela. A circular avatar with
+// initials, a name and role, a row of stats (value over label), and a follow
+// button. Built on widgets.vl's hit-routing (the follow pill carries id `id`);
+// drive with ui_tick and read clicked(id). Call per frame.
+
+use uitheme
+use widgets
+
+fn pc_avatar(initials, tint, size) {
+  { "type": "row", "w": size, "h": size, "radius": size / 2, "main": "center", "cross": "center",
+    "color": hex_color(tint),
+    "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": initials, "w": size - 20, "h": 26 } ] }
+}
+
+fn pc_stat(value, label, cw) {
+  { "type": "col", "w": cw, "gap": 3, "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": value, "w": cw, "h": 24 },
+      { "type": "text", "color": hex_color(token("line")), "content": label, "w": cw, "h": 18 }
+    ] }
+}
+
+// A centred follow pill carrying id `id` (button() left-aligns, so hand-roll it).
+fn pc_follow(id, label, w) {
+  let c = if pressing(id) { token("surface_lo") } else { if hovering(id) { token("surface_hi") } else { token("accent") } }
+  { "type": "row", "id": id, "w": w, "h": 44, "radius": 12, "main": "center", "cross": "center", "color": hex_color(c),
+    "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": label, "w": 12 * len(label) + 4, "h": 20 } ] }
+}
+
+// A profile card `w` wide. `stats` is a list of [value, label] pairs. The follow
+// pill carries id `id` and flips its label when `following` is true.
+fn profile_card(id, initials, tint, name, role, stats, following, w) {
+  let cw = (w - 56) / len(stats) - 8
+  let cells = []
+  let i = 0
+  while i < len(stats) {
+    push(cells, pc_stat(stats[i][0], stats[i][1], cw))
+    i = i + 1
+  }
+  let blabel = if following { "Following ✓" } else { "Follow" }
+  { "type": "col", "w": w, "pad": 28, "gap": 14, "radius": 18, "color": color_token("surface"),
+    "border": token("border"), "main": "center", "cross": "center",
+    "children": [
+      pc_avatar(initials, tint, 72),
+      { "type": "text", "color": color_token("text"), "content": name, "w": min(18 * len(name), w - 56), "h": 28 },
+      { "type": "text", "color": hex_color(token("accent")), "content": role, "w": min(12 * len(role), w - 56), "h": 20 },
+      { "type": "row", "gap": 8, "main": "center", "children": cells },
+      pc_follow(id, blabel, 170)
+    ] }
+}

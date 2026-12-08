@@ -1,0 +1,25 @@
+// A profile-card demo: a user card whose Follow button toggles. Built on
+// profilecard.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/profilecard_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use profilecard
+
+fn main() {
+  set_theme(dark_theme())
+
+  if clicked("follow") { remember("following", !recall("following", false)) }
+  let following = recall("following", false)
+
+  let stats = [["128", "Posts"], ["4.2k", "Fans"], ["311", "Follows"]]
+
+  let scene = {
+    "type": "col", "pad": 40, "color": color_token("bg"), "w": 460, "h": 440, "main": "center", "cross": "center",
+    "children": [
+      profile_card("follow", "AL", "#8b5cf6", "Ada Lovelace", "Analytical Engine Dev", stats, following, 380)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
