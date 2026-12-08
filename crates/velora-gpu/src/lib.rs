@@ -119,10 +119,11 @@ async fn render_async(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<u8> {
     let insts = instances(cmds, w, h, bg);
 
     let instance = wgpu::Instance::default();
-    let mut opts = wgpu::RequestAdapterOptions::default();
-    opts.power_preference = wgpu::PowerPreference::HighPerformance;
     let adapter = instance
-        .request_adapter(&opts)
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })
         .await
         .expect("no suitable GPU adapter");
     let (device, queue) = adapter
@@ -150,10 +151,7 @@ async fn render_async(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<u8> {
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("rects"),
-        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("shader.wgsl"))),
-    });
+    let (pipeline, bgl) = make_pipeline(&device, format);
 
     // uniform: canvas size (vec2<f32>, padded to 16 bytes)
     let canvas = [w as f32, h as f32, 0.0f32, 0.0f32];
@@ -165,19 +163,6 @@ async fn render_async(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<u8> {
     });
     queue.write_buffer(&ubuf, 0, bytemuck_cast(&canvas));
 
-    let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("bgl"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
-    });
     let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("bind"),
         layout: &bgl,
@@ -185,11 +170,6 @@ async fn render_async(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<u8> {
             binding: 0,
             resource: ubuf.as_entire_binding(),
         }],
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("layout"),
-        bind_group_layouts: &[Some(&bgl)],
-        immediate_size: 0,
     });
 
     let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -199,47 +179,6 @@ async fn render_async(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<u8> {
         mapped_at_creation: false,
     });
     queue.write_buffer(&inst_buf, 0, inst_bytes(&insts));
-
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<Inst>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &[
-                    wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x4,
-                        offset: 0,
-                        shader_location: 0,
-                    },
-                    wgpu::VertexAttribute {
-                        format: wgpu::VertexFormat::Float32x4,
-                        offset: 16,
-                        shader_location: 1,
-                    },
-                ],
-            })],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    });
 
     // readback: bytes_per_row must be 256-aligned
     let unpadded = w * 4;
@@ -310,6 +249,217 @@ async fn render_async(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<u8> {
         out.extend_from_slice(&mapped[start..start + unpadded as usize]);
     }
     out
+}
+
+/// Build the instanced-quad pipeline for a target format, plus its bind-group
+/// layout (binding 0 = the canvas-size uniform). Shared by the offscreen
+/// readback path (`render_async`) and the on-surface path (`WindowRenderer`) so
+/// the two can't drift. The vertex shader reads one `Inst` per instance.
+fn make_pipeline(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("rects"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("shader.wgsl"))),
+    });
+    let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("bgl"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("layout"),
+        bind_group_layouts: &[Some(&bgl)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("pipeline"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<Inst>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &[
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x4,
+                        offset: 0,
+                        shader_location: 0,
+                    },
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x4,
+                        offset: 16,
+                        shader_location: 1,
+                    },
+                ],
+            })],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    (pipeline, bgl)
+}
+
+/// A live window renderer: paints Velora draw commands onto a visible wgpu
+/// surface (the on-screen twin of the offscreen [`render`]). Surface *creation*
+/// stays with the caller — pass anything `wgpu` accepts as a surface target
+/// (e.g. an `Arc<winit::window::Window>`); see `examples/window.rs`.
+///
+/// It reuses the exact instanced-quad pipeline, shader and [`instances`] layout
+/// of the offscreen path, so what shows on screen matches what `render` reads
+/// back. One wgpu format difference: the surface's own format is used (sRGB if
+/// that's all it offers), so a non-sRGB surface looks byte-identical to the
+/// readback and an sRGB one only differs by the display gamma curve.
+pub struct WindowRenderer {
+    surface: wgpu::Surface<'static>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: wgpu::SurfaceConfiguration,
+    pipeline: wgpu::RenderPipeline,
+    bgl: wgpu::BindGroupLayout,
+}
+
+impl WindowRenderer {
+    /// Create a renderer for `target` at the given surface size.
+    pub async fn new(target: impl Into<wgpu::SurfaceTarget<'static>>, w: u32, h: u32) -> Self {
+        let instance = wgpu::Instance::default();
+        let surface = instance.create_surface(target).expect("create_surface");
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
+            .await
+            .expect("no suitable GPU adapter");
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor::default())
+            .await
+            .expect("no device");
+
+        let mut config = surface
+            .get_default_config(&adapter, w.max(1), h.max(1))
+            .expect("surface unsupported by adapter");
+        // Prefer a non-sRGB format so the u8 colors display as-is, matching the
+        // offscreen readback; fall back to whatever the surface defaulted to.
+        let caps = surface.get_capabilities(&adapter);
+        if let Some(f) = caps.formats.iter().find(|f| f.remove_srgb_suffix() == **f) {
+            config.format = *f;
+        }
+        surface.configure(&device, &config);
+
+        let (pipeline, bgl) = make_pipeline(&device, config.format);
+        Self {
+            surface,
+            device,
+            queue,
+            config,
+            pipeline,
+            bgl,
+        }
+    }
+
+    /// Reconfigure the surface after the window was resized.
+    pub fn resize(&mut self, w: u32, h: u32) {
+        if w > 0 && h > 0 {
+            self.config.width = w;
+            self.config.height = h;
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
+    /// Paint one frame: the draw commands over a `bg` background, then present.
+    pub fn draw(&mut self, cmds: &[DrawCmd], bg: Color) {
+        let (w, h) = (self.config.width, self.config.height);
+        let insts = instances(cmds, w, h, bg);
+
+        let canvas = [w as f32, h as f32, 0.0f32, 0.0f32];
+        let ubuf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("canvas"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue.write_buffer(&ubuf, 0, bytemuck_cast(&canvas));
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bind"),
+            layout: &self.bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: ubuf.as_entire_binding(),
+            }],
+        });
+        // shortcut: one fresh instance buffer per frame (the scenes are small).
+        // upgrade: a persistent, grow-on-demand buffer when scenes get large.
+        let inst_buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("instances"),
+            size: std::mem::size_of_val(&insts[..]) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue.write_buffer(&inst_buf, 0, inst_bytes(&insts));
+
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            // transient (timeout / outdated / lost) — skip this frame
+            _ => return,
+        };
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("rp"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            rp.set_pipeline(&self.pipeline);
+            rp.set_bind_group(0, &bind, &[]);
+            rp.set_vertex_buffer(0, inst_buf.slice(..));
+            rp.draw(0..6, 0..insts.len() as u32);
+        }
+        self.queue.submit(Some(encoder.finish()));
+        self.queue.present(frame);
+    }
 }
 
 /// Minimal f32-array -> bytes (no bytemuck dep).

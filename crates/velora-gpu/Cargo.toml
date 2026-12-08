@@ -11,3 +11,8 @@ edition = "2021"
 velora-engine = { path = "../velora-engine" }
 wgpu = "31"
 pollster = "1"
+
+# Host-only: the live-window example (examples/window.rs). Not pulled into
+# library builds, so the GPU core stays windowing-agnostic.
+[dev-dependencies]
+winit = "0.30"
