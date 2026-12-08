@@ -11,7 +11,7 @@
 //! portable core (see `spikes/wgpu-mobile` for the on-device surface variant).
 
 use std::borrow::Cow;
-use velora_engine::{Color, DrawCmd, Pixmap, Rect};
+use velora_engine::{text_pixels, Color, DrawCmd, Pixmap, Rect};
 
 /// One instance uploaded to the GPU: a pixel-space rect + an rgba color.
 #[repr(C)]
@@ -112,11 +112,21 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
                 }
             }
             DrawCmd::Text {
-                x, y, w: tw, h: th, ..
-            } => v.push(Inst {
-                rect: bounds(*x, *y, *tw, *th, w, h, clip),
-                color: col([200, 200, 210, 255]),
-            }),
+                x,
+                y,
+                w: tw,
+                h: th,
+                content,
+            } => {
+                // one quad per lit glyph pixel — the SAME rects the CPU
+                // rasterizer fills, so text is byte-exact (see text_pixels).
+                for p in text_pixels(content, *x, *y, *tw, *th) {
+                    v.push(Inst {
+                        rect: bounds(p.x, p.y, p.w, p.h, w, h, clip),
+                        color: col([200, 200, 210, 255]),
+                    });
+                }
+            }
             // shortcut: no texture-upload path yet, so an image is drawn as a
             // neutral placeholder quad. upgrade: upload the RGBA to a texture
             // and sample it in the fragment shader.

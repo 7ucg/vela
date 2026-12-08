@@ -556,8 +556,16 @@ pub fn rasterize(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Pixmap {
                 radius,
             } => stroke_round_rect(&mut pm, *rect, *radius, *width, *color, clip),
             DrawCmd::Text {
-                x, y, w: tw, h: th, ..
-            } => fill_rect(&mut pm, *x, *y, *tw, *th, [200, 200, 210, 255], clip),
+                x,
+                y,
+                w: tw,
+                h: th,
+                content,
+            } => {
+                for p in text_pixels(content, *x, *y, *tw, *th) {
+                    fill_rect(&mut pm, p.x, p.y, p.w, p.h, [200, 200, 210, 255], clip);
+                }
+            }
             DrawCmd::Image {
                 x,
                 y,
@@ -708,6 +716,99 @@ fn fill_rect(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, color: Color, clip
     }
 }
 
+/// 5x7 bitmap glyph, 7 rows top→bottom; in each row bit 4 is the leftmost of 5
+/// columns. Covers A–Z, 0–9, space and common punctuation; lowercase maps to
+/// uppercase; anything else renders as a box.
+///
+/// shortcut: uppercase-only 5x7 bitmap, fixed advance, no kerning/shaping.
+/// upgrade: a real font (cosmic-text/glyphon) with an atlas for lowercase +
+/// proportional metrics.
+fn glyph(c: char) -> [u8; 7] {
+    match c.to_ascii_uppercase() {
+        ' ' => [0, 0, 0, 0, 0, 0, 0],
+        'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
+        'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+        'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
+        'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+        'F' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+        'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0E],
+        'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+        'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        'M' => [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11],
+        'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
+        'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
+        'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+        'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A],
+        'X' => [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+        '0' => [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E],
+        '1' => [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+        '2' => [0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F],
+        '3' => [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+        '4' => [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+        '5' => [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+        '6' => [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+        '7' => [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+        '9' => [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+        '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x06],
+        ',' => [0x00, 0x00, 0x00, 0x00, 0x04, 0x04, 0x08],
+        ':' => [0x00, 0x06, 0x06, 0x00, 0x06, 0x06, 0x00],
+        '-' => [0x00, 0x00, 0x00, 0x0E, 0x00, 0x00, 0x00],
+        '!' => [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04],
+        '?' => [0x0E, 0x11, 0x01, 0x06, 0x04, 0x00, 0x04],
+        '\'' => [0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00],
+        '/' => [0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10],
+        '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+        ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
+        _ => [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F], // unknown → box
+    }
+}
+
+/// Lay out `content` as 5x7 bitmap glyphs inside the box `(x, y, w, h)`: one
+/// `Rect` per lit pixel, scaled to fit the height, advancing `6*scale` per
+/// char, and stopping before a glyph would overflow the right edge. Shared by
+/// the software rasterizer and the GPU backend so on-screen text matches the
+/// readback byte-for-byte (both fill these same integer-edged rects).
+pub fn text_pixels(content: &str, x: f32, y: f32, w: f32, h: f32) -> Vec<Rect> {
+    let scale = (h / 7.0).floor().max(1.0);
+    let adv = 6.0 * scale;
+    let oy = y + ((h - 7.0 * scale) / 2.0).floor().max(0.0);
+    let mut out = Vec::new();
+    let mut cx = x;
+    for ch in content.chars() {
+        if cx + 5.0 * scale > x + w {
+            break; // the next glyph would overflow the text box
+        }
+        let g = glyph(ch);
+        for (r, row) in g.iter().enumerate() {
+            for col in 0..5u32 {
+                if row & (1 << (4 - col)) != 0 {
+                    out.push(Rect {
+                        x: cx + col as f32 * scale,
+                        y: oy + r as f32 * scale,
+                        w: scale,
+                        h: scale,
+                    });
+                }
+            }
+        }
+        cx += adv;
+    }
+    out
+}
+
 /// Encode a pixmap as an uncompressed 24-bit BMP (BGR, bottom-up) — no deps,
 /// widely viewable.
 pub fn to_bmp(pm: &Pixmap) -> Vec<u8> {
@@ -752,6 +853,26 @@ mod tests {
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn text_pixels_render_glyphs_and_clip_to_width() {
+        // a letter produces lit pixels; a space produces none
+        assert!(!text_pixels("A", 0.0, 0.0, 40.0, 14.0).is_empty());
+        assert!(text_pixels("   ", 0.0, 0.0, 40.0, 14.0).is_empty());
+        // all glyph pixels stay within the box; none spills past the right edge
+        let (bx, bw) = (0.0f32, 40.0f32);
+        for p in text_pixels("WIDE TEXT", bx, 0.0, bw, 14.0) {
+            assert!(
+                p.x + p.w <= bx + bw,
+                "glyph pixel at {} spills past {bw}",
+                p.x
+            );
+        }
+        // more characters that fit → more pixels (advance works)
+        let short = text_pixels("A", 0.0, 0.0, 100.0, 14.0).len();
+        let long = text_pixels("AAAA", 0.0, 0.0, 100.0, 14.0).len();
+        assert_eq!(long, short * 4, "each glyph contributes the same pixels");
     }
 
     #[test]
