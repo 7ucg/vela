@@ -1,0 +1,36 @@
+// A pagination demo: prev / next around numbered page buttons; the current page
+// drives a label. Built on pagination.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/pagination_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use pagination
+
+fn main() {
+  set_theme(dark_theme())
+
+  let total = 6
+
+  if clicked("pg.prev") { page_prev("pg") }
+  if clicked("pg.next") { page_next("pg", total) }
+  let hit = recall("ui_click", "")
+  let p = 1
+  while p <= total {
+    if hit == page_cell("pg", p) { page_go("pg", p, total) }
+    p = p + 1
+  }
+
+  let cur = page_value("pg")
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 28, "color": color_token("bg"), "w": 520, "h": 280,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"),
+        "content": join(["Page ", to_str(cur), " of ", to_str(total)], ""), "w": 420, "h": 48 },
+      pagination("pg", total)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

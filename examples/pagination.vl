@@ -1,0 +1,41 @@
+// pagination.vl — a page navigator (Material pagination), in pure Vela. Prev /
+// next arrows around numbered page buttons; the current page is accent-filled.
+//
+// Built on widgets.vl's hit-routing. The current page (1-based) is stored under
+// `id`. Page ids are "<id>:<p>", arrows "<id>.prev" / "<id>.next". Wire in the
+// program with page_go / page_prev / page_next, e.g.:
+//   if clicked(page_cell("pg", p)) { page_go("pg", p, total) }
+//   if clicked("pg.prev") { page_prev("pg") }  / "pg.next" → page_next("pg", total)
+// Call per frame; read with page_value(id).
+
+use uitheme
+
+fn page_cell(id, p) { join([id, ":", to_str(p)], "") }
+fn page_value(id) { recall(id, 1) }
+fn page_go(id, p, total) { remember(id, max(1, min(p, total))) }
+fn page_prev(id) { remember(id, max(1, recall(id, 1) - 1)) }
+fn page_next(id, total) { remember(id, min(total, recall(id, 1) + 1)) }
+
+fn pg_btn(bid, label, on) {
+  let bg = if on { token("accent") }
+           else { if hovering(bid) { token("field_hi") } else { token("field") } }
+  let tc = if on { "#ffffff" } else { token("text") }
+  {
+    "type": "row", "id": bid, "w": 44, "h": 44, "radius": 10, "main": "center", "cross": "center",
+    "color": hex_color(bg),
+    "children": [ { "type": "text", "color": hex_color(tc), "content": label, "w": 28, "h": 22 } ]
+  }
+}
+
+// A pagination bar for `total` pages. Prev, each page number, Next.
+fn pagination(id, total) {
+  let cur = recall(id, 1)
+  let kids = [ pg_btn(join([id, ".prev"], ""), "‹", false) ]
+  let p = 1
+  while p <= total {
+    push(kids, pg_btn(page_cell(id, p), to_str(p), p == cur))
+    p = p + 1
+  }
+  push(kids, pg_btn(join([id, ".next"], ""), "›", false))
+  { "type": "row", "gap": 8, "cross": "center", "children": kids }
+}
