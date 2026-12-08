@@ -1,0 +1,48 @@
+// A filter-chips demo: toggle tags (multi-select), laid out in a grid. Built on
+// chips.vl + gridview.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/chips_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use gridview
+use chips
+
+fn main() {
+  set_theme(dark_theme())
+
+  let tags = ["Rust", "Vela", "GPU", "Web", "Mobile", "Wasm"]
+  let n = len(tags)
+
+  // toggle any chip clicked last frame; count how many are on
+  let hit = recall("ui_click", "")
+  let picked = []
+  let i = 0
+  while i < n {
+    let t = tags[i]
+    if hit == t { remember(t, !recall(t, false)) }
+    if chip_on(t) { push(picked, t) }
+    i = i + 1
+  }
+
+  // build the chips, then lay them out 3 across
+  let cs = []
+  let k = 0
+  while k < n {
+    push(cs, chip(tags[k], tags[k], 150))
+    k = k + 1
+  }
+
+  let label = if len(picked) > 0 { join(picked, ", ") } else { "none" }
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 24, "color": color_token("bg"), "w": 580, "h": 420,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Chips", "w": 480, "h": 56 },
+      { "type": "text", "color": color_token("text"),
+        "content": join(["selected: ", label], ""), "w": 480, "h": 32 },
+      grid(cs, 3, 14)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

@@ -1,0 +1,31 @@
+// chips.vl — filter chips (Flutter's FilterChip), in pure Vela. Compact pill
+// tags that each toggle on and off independently (multi-select), filling with
+// the accent color when on. Unlike radio.vl (one choice) each chip is its own
+// boolean, so a program toggles them like checkboxes.
+//
+// Built on widgets.vl's hit-routing: a chip carries id `id`; read/toggle its
+// state with recall(id, false) / remember. Lay several out in a row or in a
+// grid (see gridview.vl). Call per frame.
+
+use uitheme
+
+// A pill chip `w` wide carrying `label`, filled with the accent when selected
+// (its stored boolean under `id`), tinted on hover otherwise. Toggle it in the
+// program with: if clicked(id) { remember(id, !recall(id, false)) }.
+fn chip(id, label, w) {
+  let on = recall(id, false)
+  let bg =
+    if on { token("accent") }
+    else { if hovering(id) { token("field_hi") } else { token("field") } }
+  let tc = if on { "#ffffff" } else { token("text") }
+  {
+    "type": "row", "id": id, "w": w, "h": 48, "pad": 12, "radius": 24,
+    "cross": "center", "main": "center", "color": hex_color(bg),
+    "children": [
+      { "type": "text", "color": hex_color(tc), "content": label, "w": w - 24, "h": 22 }
+    ]
+  }
+}
+
+// Is chip `id` selected?
+fn chip_on(id) { recall(id, false) }
