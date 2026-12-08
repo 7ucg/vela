@@ -1,0 +1,33 @@
+// A cookie-banner demo: a bottom consent bar; Accept/Decline records the choice
+// and dismisses it. Built on cookiebanner.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/cookiebanner_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use cookiebanner
+
+fn main() {
+  set_theme(dark_theme())
+  cookie_route("cb")
+  let choice = cookie_choice("cb")
+
+  let w = 580
+  let page = {
+    "type": "col", "pad": 40, "gap": 16, "color": color_token("bg"), "w": w, "h": 360,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Cookie banner", "w": 400, "h": 40 },
+      { "type": "text", "color": hex_color(token("accent")),
+        "content": join(["choice: ", choice], ""), "w": 400, "h": 24 }
+    ]
+  }
+
+  let scene = {
+    "type": "stack", "w": w, "h": 360, "main": "end", "cross": "center",
+    "children": [
+      page,
+      { "type": "col", "offset": [0, 0 - 20], "children": [ cookie_banner("cb", "We use cookies.", 540) ] }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

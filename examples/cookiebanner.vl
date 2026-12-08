@@ -1,0 +1,40 @@
+// cookiebanner.vl — a cookie-consent banner, in pure Vela. A bottom bar with a
+// message and Accept / Decline buttons; choosing either records the choice and
+// dismisses it. Place cookie_banner() as the last child of a PAGE-LEVEL stack
+// (main:"end"). Built on widgets.vl's hit-routing; buttons carry ids
+// "<id>.accept" / "<id>.decline". Drive with cookie_route(). Call per frame.
+
+use uitheme
+use widgets
+
+fn cookie_choice(id) { recall(join([id, ".choice"], ""), "pending") }
+
+// Per-frame routing: record Accept / Decline and dismiss.
+fn cookie_route(id) {
+  if clicked(join([id, ".accept"], "")) { remember(join([id, ".choice"], ""), "accepted") }
+  if clicked(join([id, ".decline"], "")) { remember(join([id, ".choice"], ""), "declined") }
+}
+
+fn cookie_pill(bid, label, primary) {
+  let bg = if primary { token("accent") } else { if hovering(bid) { token("field_hi") } else { token("field") } }
+  let fg = if primary { "#ffffff" } else { token("text") }
+  { "type": "row", "id": bid, "h": 40, "pad": 18, "radius": 10, "main": "center", "cross": "center",
+    "color": hex_color(bg), "border": [1, 255, 255, 255, 25],
+    "children": [ { "type": "text", "color": hex_color(fg), "content": label, "w": 11 * len(label) + 6, "h": 20 } ] }
+}
+
+// The banner `w` wide — shown until a choice is made.
+fn cookie_banner(id, msg, w) {
+  if cookie_choice(id) == "pending" {
+    { "type": "row", "w": w, "h": 72, "pad": 18, "gap": 16, "radius": 14, "cross": "center",
+      "color": hex_color(token("surface_hi")), "border": token("border"),
+      "children": [
+        { "type": "text", "color": color_token("text"), "content": msg, "w": w - 330, "h": 22 },
+        { "type": "row", "flex": 1, "h": 1 },
+        cookie_pill(join([id, ".decline"], ""), "Decline", false),
+        cookie_pill(join([id, ".accept"], ""), "Accept", true)
+      ] }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}
