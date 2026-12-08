@@ -91,3 +91,48 @@ fn mouse_native_drives_scene() {
     assert_eq!(w_up, 20.0, "button up ignores pointer x");
     assert_eq!(w_down, 70.0, "button down → width follows x (20 + 50)");
 }
+
+#[test]
+fn state_survives_frames() {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+    use velavm::Value;
+    // recall/remember give the program memory across re-runs: a width that
+    // grows by 1 each frame proves the store persists past vm.run().
+    let src = r##"fn main() {
+        let n = recall("n", 0)
+        remember("n", n + 1)
+        { "type": "row", "w": 10 + n, "h": 10, "color": hex_color("#ffffff"), "children": [] }
+    }"##;
+    let mut vm = vela_host::compile_src(src).expect("compile");
+    let store: Rc<RefCell<HashMap<String, Value>>> = Rc::new(RefCell::new(HashMap::new()));
+    let r = store.clone();
+    vm.register(
+        "recall",
+        Box::new(move |a: &[Value]| match a {
+            [Value::Str(k), d] => Ok(r.borrow().get(k.as_str()).cloned().unwrap_or(d.clone())),
+            _ => Err("bad recall".into()),
+        }),
+    );
+    let w = store;
+    vm.register(
+        "remember",
+        Box::new(move |a: &[Value]| match a {
+            [Value::Str(k), v] => {
+                w.borrow_mut().insert(k.to_string(), v.clone());
+                Ok(v.clone())
+            }
+            _ => Err("bad remember".into()),
+        }),
+    );
+
+    let widths: Vec<f32> = (0..3)
+        .map(|_| velora_engine::measure(&vela_host::scene_of(&vm.run().unwrap()).unwrap()).w)
+        .collect();
+    assert_eq!(
+        widths,
+        vec![10.0, 11.0, 12.0],
+        "state accumulates across frames"
+    );
+}

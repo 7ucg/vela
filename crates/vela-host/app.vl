@@ -26,16 +26,25 @@ fn tri(n) {
   if p < 150 { p } else { 300 - p }
 }
 
-fn clamp(v, lo, hi) {
-  if v < lo { lo } else { if v > hi { hi } else { v } }
-}
-
 // Knob offset: follow the pointer while the button is down (drag), else animate.
 // Track sits at col pad 16; knob is 30 wide, so center = x - 16 - 15. The knob
-// slides 0..150 (track 180 - knob 30).
+// slides 0..150 (track 180 - knob 30). clamp() is a stdlib native.
 fn knob_dx() {
   let m = mouse()
   if m["down"] { clamp(m["x"] - 31, 0, 150) } else { tri(frame()) }
+}
+
+// A click counter — proof that state survives frames. The program re-runs every
+// frame, so `count` lives in the host store via recall/remember; we count the
+// rising edge (button down this frame but not last) so one click = one tick.
+fn click_count() {
+  let down = mouse()["down"]
+  let was = recall("was_down", false)
+  let count = recall("count", 0)
+  let next = if down && !was { count + 1 } else { count }
+  remember("count", next)
+  remember("was_down", down)
+  next
 }
 
 // a 180px track that clips a 30px knob sliding across it
@@ -63,6 +72,7 @@ fn slider(dx) {
 
 fn main() {
   let dx = knob_dx()
+  let clicks = click_count()
   {
     "type": "col",
     "pad": 16,
@@ -70,7 +80,7 @@ fn main() {
     "color": hex_color("#12121a"),
     "children": [
       card("Velora", "Rendered from a .vl program"),
-      card("velavm", "Driving the UI on the GPU"),
+      card("velavm", join(["clicks: ", to_str(clicks)], "")),
       slider(dx)
     ]
   }

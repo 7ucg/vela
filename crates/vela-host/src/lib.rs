@@ -17,10 +17,10 @@ pub fn compile_src(src: &str) -> Result<Vm, String> {
         let msg = errs.first().map(|e| e.msg.clone()).unwrap_or_default();
         format!("parse error: {msg}")
     })?;
-    // Host-provided natives, declared so name resolution accepts them;
-    // `main.rs` registers them on the returned VM: `frame` (the frame counter)
-    // and `mouse` (pointer x/y/down).
-    let prog = vela_compiler::compile_with_natives(&ast, &["frame", "mouse"])
+    // Host-provided natives, declared so name resolution accepts them; `main.rs`
+    // registers them on the returned VM: `frame` (the frame counter), `mouse`
+    // (pointer x/y/down), and `recall`/`remember` (cross-frame state).
+    let prog = vela_compiler::compile_with_natives(&ast, &["frame", "mouse", "recall", "remember"])
         .map_err(|e| format!("compile error: {}", e.msg))?;
     let mut vm = Vm::new(prog);
     vela_std::register_std(&mut vm);

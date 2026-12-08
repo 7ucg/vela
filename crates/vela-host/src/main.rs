@@ -3,14 +3,21 @@
 //! Vela+Velora an actual UI runtime: the language builds the scene, the GPU
 //! backend paints it on screen.
 //!
-//! The host re-runs the program every frame (immediate mode) and exposes two
-//! host natives so a `.vl` program can animate and react to input:
-//!   - `frame()`  -> the frame counter (Int)
-//!   - `mouse()`  -> `{ "x": Int, "y": Int, "down": Bool }` (window pixels)
+//! The host re-runs the program every frame (immediate mode) and exposes host
+//! natives so a `.vl` program can animate, react to input, and keep state:
+//!   - `frame()`            -> the frame counter (Int)
+//!   - `mouse()`            -> `{ "x": Int, "y": Int, "down": Bool }` (px)
+//!   - `recall(key, deflt)` -> the value stored under `key`, or `deflt`
+//!   - `remember(key, val)` -> store `val` under `key`, returns `val`
+//!
+//! `recall`/`remember` are what make this more than an animation: because the
+//! program re-runs from `main()` each frame, locals don't survive — this
+//! host-owned store does, so a `.vl` app can hold a counter, a toggle, a form.
 //!
 //! Usage: `vela-host <file.vl>` (defaults to the bundled `app.vl`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use vela_host::{compile_src, scene_of};
@@ -32,6 +39,35 @@ struct Host {
     vm: Vm,
     frame: Rc<Cell<i64>>,
     mouse: Mouse,
+}
+
+/// Register `recall`/`remember` on `vm`, backed by a store that outlives each
+/// per-frame `vm.run()` — the program's cross-frame memory.
+fn register_state(vm: &mut Vm) {
+    let store: Rc<RefCell<HashMap<String, Value>>> = Rc::new(RefCell::new(HashMap::new()));
+    let r = store.clone();
+    vm.register(
+        "recall",
+        Box::new(move |a: &[Value]| match a {
+            [Value::Str(k), default] => Ok(r
+                .borrow()
+                .get(k.as_str())
+                .cloned()
+                .unwrap_or(default.clone())),
+            _ => Err("recall(key, default): key must be a string".into()),
+        }),
+    );
+    let w = store;
+    vm.register(
+        "remember",
+        Box::new(move |a: &[Value]| match a {
+            [Value::Str(k), v] => {
+                w.borrow_mut().insert(k.to_string(), v.clone());
+                Ok(v.clone())
+            }
+            _ => Err("remember(key, value): key must be a string".into()),
+        }),
+    );
 }
 
 /// Read a `.vl` file into a VM with the host natives (`frame`, `mouse`)
@@ -64,6 +100,8 @@ fn load(path: &str) -> Host {
             ]))
         }),
     );
+
+    register_state(&mut vm);
 
     Host { vm, frame, mouse }
 }
