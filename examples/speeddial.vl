@@ -1,0 +1,58 @@
+// speeddial.vl — an expanding FAB / speed dial (Flutter's SpeedDial), in pure
+// Vela. A floating action button that, when tapped, fans out a stack of smaller
+// labelled actions above it and flips its glyph to ✕.
+//
+// Built on widgets.vl's hit-routing. Open state is stored under "<id>.open";
+// action i carries id "<id>:a<i>". Place the returned overlay LAST in a
+// page-level stack (full page) so it floats and stays hit-testable. Drive it with:
+//   if clicked(id)            { sd_toggle(id) }
+//   ... if hit == sd_act(id,i){ ...; sd_close(id) }
+// Call per frame.
+
+use uitheme
+
+fn sd_okey(id) { join([id, ".open"], "") }
+fn sd_open(id) { recall(sd_okey(id), false) }
+fn sd_toggle(id) { remember(sd_okey(id), !recall(sd_okey(id), false)) }
+fn sd_close(id) { remember(sd_okey(id), false) }
+fn sd_act(id, i) { join([id, ":a", to_str(i)], "") }
+
+// one labelled mini-action: a pill label beside a round button
+fn sd_mini(id, i, glyph, label) {
+  let bid = sd_act(id, i)
+  let bg = if hovering(bid) { token("field_hi") } else { token("field") }
+  {
+    "type": "row", "id": bid, "gap": 10, "cross": "center", "main": "end",
+    "children": [
+      { "type": "row", "h": 34, "pad": 10, "radius": 8, "cross": "center", "color": hex_color(token("field")),
+        "children": [ { "type": "text", "color": color_token("text"), "content": label, "w": 8 * len(label) + 8, "h": 20 } ] },
+      { "type": "row", "w": 48, "h": 48, "radius": 24, "main": "center", "cross": "center", "color": hex_color(bg),
+        "border": [1, 255, 255, 255, 30],
+        "children": [ { "type": "text", "color": color_token("text"), "content": glyph, "w": 22, "h": 24 } ] }
+    ]
+  }
+}
+
+// The speed-dial overlay for `id` over parallel `glyphs`/`labels`, covering a
+// `w`×`h` page. The FAB sits bottom-right; actions fan up when open.
+fn speed_dial(id, glyphs, labels, w, h) {
+  let open = recall(sd_okey(id), false)
+  let kids = []
+  if open {
+    let i = 0
+    while i < len(glyphs) {
+      push(kids, sd_mini(id, i, glyphs[i], labels[i]))
+      i = i + 1
+    }
+  }
+  let fab_glyph = if open { "✕" } else { "+" }
+  push(kids, {
+    "type": "row", "id": id, "w": 60, "h": 60, "radius": 30, "main": "center", "cross": "center",
+    "color": hex_color(token("accent")),
+    "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": fab_glyph, "w": 24, "h": 28 } ]
+  })
+  {
+    "type": "stack", "w": w, "h": h, "main": "end", "cross": "end",
+    "children": [ { "type": "col", "gap": 14, "cross": "end", "offset": [0 - 24, 0 - 24], "children": kids } ]
+  }
+}

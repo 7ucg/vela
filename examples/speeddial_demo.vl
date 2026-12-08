@@ -1,0 +1,45 @@
+// A speed-dial demo: a FAB that fans out labelled actions; pick one to run it
+// and collapse. Built on speeddial.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/speeddial_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use speeddial
+
+fn main() {
+  set_theme(dark_theme())
+
+  let glyphs = ["✎", "★", "⤴"]
+  let labels = ["Edit", "Star", "Share"]
+  let n = len(labels)
+
+  if clicked("sd") { sd_toggle("sd") }
+  let i = 0
+  while i < n {
+    if clicked(sd_act("sd", i)) {
+      remember("sd.last", labels[i])
+      sd_close("sd")
+    }
+    i = i + 1
+  }
+
+  let w = 480
+  let h = 420
+  let last = recall("sd.last", "none")
+
+  let page = {
+    "type": "col", "pad": 40, "gap": 12, "color": color_token("bg"), "w": w, "h": h,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Speed Dial", "w": 400, "h": 48 },
+      { "type": "text", "color": color_token("text"),
+        "content": join(["last action: ", last], ""), "w": 400, "h": 28 }
+    ]
+  }
+
+  let scene = {
+    "type": "stack", "w": w, "h": h,
+    "children": [ page, speed_dial("sd", glyphs, labels, w, h) ]
+  }
+  ui_tick(scene)
+  scene
+}
