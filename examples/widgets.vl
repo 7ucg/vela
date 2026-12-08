@@ -1,0 +1,91 @@
+// widgets.vl — a small immediate-mode widget toolkit for Velora, in pure Vela.
+//
+// The host runs main() every frame and supplies mouse() + recall/remember (the
+// desktop host, the web build, and Android all do). A widget is just a scene
+// node carrying an "id"; the framework routes pointer input to it with the
+// engine's hit_test and tracks press/hover/focus in the host store. No engine
+// changes — "id" is an ordinary field scene_to_node ignores when laying out.
+//
+// Per frame, a program:  build the scene, then call ui_tick(scene), then read
+// clicked(id) / checkbox state. Styling (hover/press) reflects the previous
+// frame — one frame of lag, imperceptible at 60fps.
+
+// The id of the deepest widget under (x, y), or "" if none. Walks the hit path
+// from the root, remembering the last node that carries an "id" (so a click on
+// a button's label still resolves to the button).
+fn ui_hit(scene, x, y) {
+  match hit_test(scene, x, y) {
+    None => "",
+    Some(path) => {
+      let n = scene
+      let id = if has(n, "id") { n["id"] } else { "" }
+      let i = 0
+      while i < len(path) {
+        n = n["children"][path[i]]
+        if has(n, "id") { id = n["id"] }
+        i = i + 1
+      }
+      id
+    }
+  }
+}
+
+// Process one frame of pointer input against `scene`. Records hover + the
+// pressed id, and detects a click (press and release over the same widget).
+// Returns the clicked id this frame, or "".
+fn ui_tick(scene) {
+  let m = mouse()
+  let hit = ui_hit(scene, m["x"], m["y"])
+  let down = m["down"]
+  let was = recall("ui_down", false)
+  let pressed = recall("ui_pressed", "")
+  let click = ""
+  if down && !was {
+    remember("ui_pressed", hit)
+  }
+  if !down && was {
+    if pressed != "" && hit == pressed {
+      click = pressed
+    }
+    remember("ui_pressed", "")
+  }
+  remember("ui_down", down)
+  remember("ui_hover", hit)
+  remember("ui_click", click)
+  click
+}
+
+// Was `id` clicked this frame? (Read after ui_tick.)
+fn clicked(id) { recall("ui_click", "") == id }
+
+// Is the pointer over `id`? (From the last ui_tick.)
+fn hovering(id) { recall("ui_hover", "") == id }
+
+// Is `id` currently pressed (button held down on it)?
+fn pressing(id) { mouse()["down"] && recall("ui_pressed", "") == id }
+
+// A clickable button. `w`/`h` size it; the label is centered-ish via padding.
+// Colors shift on hover and press, so it feels alive.
+fn button(id, label, w, h) {
+  let c =
+    if pressing(id) { "#1b2440" }
+    else { if hovering(id) { "#3a4a78" } else { "#2c3a60" } }
+  {
+    "type": "col", "id": id, "w": w, "h": h, "pad": 18, "radius": 14,
+    "color": hex_color(c),
+    "children": [ { "type": "text", "content": label, "w": w - 36, "h": h - 36 } ]
+  }
+}
+
+// A checkbox row: a box that shows [x] or [ ] plus a label. Toggle its state in
+// the program with: if clicked(id) { remember(id, !recall(id, false)) }.
+fn checkbox(id, label, w, h) {
+  let on = recall(id, false)
+  let mark = if on { "[x] " } else { "[ ] " }
+  let c = if hovering(id) { "#242838" } else { "#1a1d2a" }
+  {
+    "type": "col", "id": id, "w": w, "h": h, "pad": 16, "radius": 12,
+    "color": hex_color(c),
+    "children": [ { "type": "text", "content": join([mark, label], ""), "w": w - 32, "h": h - 32 } ]
+  }
+}

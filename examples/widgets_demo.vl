@@ -1,0 +1,35 @@
+// A Velora widget demo: a button that counts and a checkbox that toggles the
+// background. Built on widgets.vl — the framework routes clicks to each widget
+// by id. Run it as a UI with the web build:
+//   vela build --target web examples/widgets_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+
+fn main() {
+  // Apply last frame's click (events are detected in ui_tick, acted on next
+  // frame — one-frame lag, the immediate-mode trade-off).
+  let hit = recall("ui_click", "")
+  if hit == "inc" { remember("count", recall("count", 0) + 1) }
+  if hit == "dark" { remember("dark", !recall("dark", false)) }
+  remember("ui_click", "")
+
+  let count = recall("count", 0)
+  let bg = if recall("dark", false) { "#060608" } else { "#12121a" }
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 32, "color": hex_color(bg),
+    "children": [
+      { "type": "text", "content": "Velora Widgets", "w": 560, "h": 64 },
+      { "type": "text", "content": join(["count: ", to_str(count)], ""), "w": 560, "h": 44 },
+      {
+        "type": "row", "gap": 24,
+        "children": [
+          button("inc", "Add one", 280, 96),
+          checkbox("dark", "dark mode", 320, 96)
+        ]
+      }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
