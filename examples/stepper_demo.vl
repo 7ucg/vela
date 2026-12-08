@@ -1,0 +1,25 @@
+// A stepper demo: a quantity control clamped to 0..10. Built on stepper.vl +
+// widgets.vl + uitheme.vl.
+//   vela build --target web examples/stepper_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use stepper
+
+fn main() {
+  set_theme(dark_theme())
+
+  let qty = stepper_value("qty", 0)
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 28, "color": color_token("bg"), "w": 560, "h": 320,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Stepper", "w": 460, "h": 56 },
+      { "type": "text", "color": color_token("text"),
+        "content": join(["quantity: ", to_str(qty)], ""), "w": 460, "h": 32 },
+      stepper("qty", 360, 0, 10)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

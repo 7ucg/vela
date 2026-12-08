@@ -1,0 +1,38 @@
+// stepper.vl — a numeric stepper / spinner: a value flanked by − and + buttons
+// (Flutter's numeric stepper pattern), in pure Vela. Holds an integer in the
+// host store under `id`, clamped to [lo, hi]. It handles its own button clicks,
+// so a program renders stepper(id, w, lo, hi) and reads stepper_value(id, lo).
+//
+// Built on widgets.vl: the − / + are button()s carrying ids "<id>.dec" / "<id>.inc"
+// that ui_tick's hit routing resolves. Call per frame.
+
+use uitheme
+use widgets
+
+// A stepper `w` wide holding an integer in [lo, hi]. The − and + buttons step it
+// by one (clamped); the current value shows in a field between them.
+fn stepper(id, w, lo, hi) {
+  let hit = recall("ui_click", "")
+  let v = recall(id, lo)
+  if hit == join([id, ".dec"], "") { remember(id, clamp(v - 1, lo, hi)) }
+  if hit == join([id, ".inc"], "") { remember(id, clamp(v + 1, lo, hi)) }
+  let val = recall(id, lo)
+  let bh = 56
+  // the value field fills the space left after the two square buttons + 2 gaps
+  let mid = w - 2 * bh - 20
+  {
+    "type": "row", "w": w, "h": bh, "gap": 10, "cross": "center",
+    "children": [
+      button(join([id, ".dec"], ""), "-", bh, bh),
+      {
+        "type": "col", "w": mid, "h": bh, "radius": 12, "color": color_token("field"),
+        "main": "center", "cross": "center",
+        "children": [ { "type": "text", "color": color_token("text"), "content": to_str(val), "w": mid - 20, "h": 28 } ]
+      },
+      button(join([id, ".inc"], ""), "+", bh, bh)
+    ]
+  }
+}
+
+// The stepper's current value (starts at `lo`).
+fn stepper_value(id, lo) { recall(id, lo) }
