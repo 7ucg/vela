@@ -1,0 +1,8 @@
+# Gradle / Android build output
+.gradle/
+build/
+local.properties
+*.apk
+
+# Gradle wrapper jar is generated (run `gradle wrapper` or open in Android Studio)
+gradle/wrapper/gradle-wrapper.jar

@@ -6,6 +6,7 @@ plugins {
 android {
     namespace 'dev.vela.spike'
     compileSdk 34
+    buildToolsVersion '35.0.0'
 
     defaultConfig {
         applicationId 'dev.vela.spike'
