@@ -1,7 +1,7 @@
-// The Vela program rendered on the phone. main() returns a scene; the Android
-// shell lays it out with the engine and paints it with velora-gpu's pipeline —
-// the SAME path as desktop and web. Sizes are in surface pixels (no DPI scale
-// yet), so they're large to fill the OnePlus 6 screen.
+// The Vela program rendered on the phone — now reactive. The Android shell runs
+// main() every VSync and supplies frame() + mouse() (touch) + recall/remember,
+// exactly like the desktop host. Sizes are in surface pixels (no DPI scale yet),
+// large to fill the OnePlus 6 screen (~1080 wide).
 
 fn card(title, body, c) {
   {
@@ -14,15 +14,54 @@ fn card(title, body, c) {
   }
 }
 
+// triangle wave 0 -> max -> 0 over a 2*max-frame period
+fn tri(n, max) {
+  let p = n % (2 * max)
+  if p < max { p } else { 2 * max - p }
+}
+
+// Knob follows the touch x while a finger is down (drag), else animates. Track
+// is 900 wide at col pad 64; knob 120 wide, so center = x - 64 - 60. Slides
+// 0..780 (900 - 120).
+fn knob_dx() {
+  let m = mouse()
+  if m["down"] { clamp(m["x"] - 124, 0, 780) } else { tri(frame(), 780) }
+}
+
+// Count taps on the rising edge (finger down this frame but not last), kept in
+// the host store so it survives the per-frame re-run.
+fn taps() {
+  let down = mouse()["down"]
+  let was = recall("was_down", false)
+  let n = recall("taps", 0)
+  let next = if down && !was { n + 1 } else { n }
+  remember("taps", next)
+  remember("was_down", down)
+  next
+}
+
+fn slider(dx) {
+  {
+    "type": "row", "w": 900, "h": 120, "radius": 24, "clip": true,
+    "color": hex_color("#20222e"),
+    "children": [
+      { "type": "row", "w": 120, "h": 120, "radius": 24, "offset": [dx, 0],
+        "color": hex_color("#3c78c8"), "children": [] }
+    ]
+  }
+}
+
 fn main() {
+  let dx = knob_dx()
+  let n = taps()
   {
     "type": "col", "pad": 64, "gap": 48,
     "color": hex_color("#12121a"),
     "children": [
       { "type": "text", "content": "Vela on Android", "w": 920, "h": 88 },
-      card("Velora", "Rendered from a .vl program", "#1c2a3a"),
-      card("velavm", "Live on the OnePlus 6 GPU", "#2a1c3a"),
-      { "type": "row", "w": 920, "h": 56, "radius": 16, "color": hex_color("#3c78c8"), "children": [] }
+      card("velavm", join(["taps: ", to_str(n)], ""), "#2a1c3a"),
+      { "type": "text", "content": "drag the bar", "w": 920, "h": 44 },
+      slider(dx)
     ]
   }
 }
