@@ -1,0 +1,38 @@
+// A calendar / date-picker demo: a month grid; tap a day to select it. Built on
+// calendar.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/calendar_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use calendar
+
+fn main() {
+  set_theme(dark_theme())
+
+  // December 2026: 31 days, the 1st is a Tuesday (weekday 2)
+  let days = 31
+  let first = 2
+
+  let hit = recall("ui_click", "")
+  let d = 1
+  while d <= days {
+    if hit == day_cell("cal", d) { remember("cal", d) }
+    d = d + 1
+  }
+
+  let sel = calendar_value("cal")
+  let label = if sel > 0 { join(["Dec ", to_str(sel), ", 2026"], "") } else { "pick a day" }
+
+  let w = 380
+  let scene = {
+    "type": "col", "pad": 36, "gap": 18, "color": color_token("bg"), "w": 460, "h": 520,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "December 2026", "w": w, "h": 40 },
+      calendar("cal", days, first, w),
+      { "type": "text", "color": color_token("text"), "content": label, "w": w, "h": 28 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

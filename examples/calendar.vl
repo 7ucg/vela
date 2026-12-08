@@ -1,0 +1,74 @@
+// calendar.vl — a month calendar / date picker (Flutter's CalendarDatePicker),
+// in pure Vela. A weekday header over a grid of day cells; tapping a day selects
+// it (accent fill). Vela has no date natives, so the month is described by its
+// length and the weekday its 1st falls on.
+//
+// Built on widgets.vl's hit-routing: day d carries id "<id>:<d>", the selected
+// day is stored under `id`. Wire taps in the program:
+//   let hit = recall("ui_click", "")
+//   ... if hit == day_cell(id, d) { remember(id, d) }
+// Call per frame; read with calendar_value(id).
+
+use uitheme
+
+// The id of day `d` within calendar `id`.
+fn day_cell(id, d) { join([id, ":", to_str(d)], "") }
+
+// The selected day number (0 = none).
+fn calendar_value(id) { recall(id, 0) }
+
+fn cal_label(txt, cw, col) {
+  { "type": "row", "w": cw, "h": 30, "main": "center", "cross": "center",
+    "children": [ { "type": "text", "color": hex_color(col), "content": txt, "w": cw - 6, "h": 18 } ] }
+}
+
+// One row of 7 cells starting at day `start` (cells before day 1 or after
+// `days` are blank). `sel` is the selected day.
+fn cal_week(id, start, days, sel, cw) {
+  let cells = []
+  let c = 0
+  while c < 7 {
+    let d = start + c
+    if d >= 1 && d <= days {
+      let on = d == sel
+      let bg = if on { token("accent") }
+               else { if hovering(day_cell(id, d)) { token("field_hi") } else { token("field") } }
+      let tc = if on { "#ffffff" } else { token("text") }
+      push(cells, {
+        "type": "row", "id": day_cell(id, d), "w": cw, "h": 40, "radius": 20,
+        "main": "center", "cross": "center", "color": hex_color(bg),
+        "children": [ { "type": "text", "color": hex_color(tc), "content": to_str(d), "w": cw - 8, "h": 20 } ]
+      })
+    } else {
+      push(cells, { "type": "col", "w": cw, "h": 40 })
+    }
+    c = c + 1
+  }
+  { "type": "row", "gap": 4, "children": cells }
+}
+
+// A month grid for calendar `id`: `days` long, with the 1st on weekday
+// `first_dow` (0 = Sunday), `w` wide.
+fn calendar(id, days, first_dow, w) {
+  let cw = (w - 24) / 7
+  let dim = token("field_hi")
+
+  // weekday header
+  let names = ["S", "M", "T", "W", "T", "F", "S"]
+  let head = []
+  let i = 0
+  while i < 7 {
+    push(head, cal_label(names[i], cw, dim))
+    i = i + 1
+  }
+
+  let rows = [ { "type": "row", "gap": 4, "children": head } ]
+  // weeks: first row starts at (1 - first_dow) so day 1 lands under its weekday
+  let start = 1 - first_dow
+  while start <= days {
+    push(rows, cal_week(id, start, days, recall(id, 0), cw))
+    start = start + 7
+  }
+
+  { "type": "col", "w": w, "gap": 4, "children": rows }
+}
