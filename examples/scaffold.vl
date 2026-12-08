@@ -1,0 +1,55 @@
+// scaffold.vl — the app skeleton: AppBar + body + FloatingActionButton
+// (Flutter's Scaffold), in pure Vela. Ties the toolkit together: a themed top
+// bar, a padded body, and a round action button floated at the bottom-right
+// corner via the engine's Stack. Pure composition — no engine support.
+//
+// scaffold(title, body, fab_node, w, h) lays the bar over the body in a column
+// and overlays the FAB with a Stack (main:end, cross:end), inset from the
+// corner with a negative offset. Pass fab(id, glyph) as the FAB, or a bare ""
+// node for none.
+
+use uitheme
+use widgets
+
+// A top app bar `w` wide: the title on a themed surface with a bottom border.
+fn app_bar(title, w) {
+  {
+    "type": "row", "w": w, "h": 68, "pad": 22, "cross": "center",
+    "color": color_token("surface"), "border": token("border"),
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": title, "w": w - 44, "h": 32 }
+    ]
+  }
+}
+
+// A circular floating action button carrying a short `glyph` (e.g. "+").
+// Interactive like button(): it brightens on hover and dims on press.
+fn fab(id, glyph) {
+  let c =
+    if pressing(id) { token("surface_lo") } else { token("accent") }
+  {
+    "type": "col", "id": id, "w": 68, "h": 68, "radius": 34, "pad": 18,
+    "color": hex_color(c), "main": "center", "cross": "center",
+    "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": glyph, "w": 32, "h": 32 } ]
+  }
+}
+
+// Assemble a screen: the app bar above a padded body, with `fab_node` floated at
+// the bottom-right (inset 24px). `w`/`h` size the whole screen.
+fn scaffold(title, body, fab_node, w, h) {
+  let content = {
+    "type": "col", "w": w, "h": h, "color": color_token("bg"),
+    "children": [
+      app_bar(title, w),
+      { "type": "col", "pad": 28, "gap": 18, "children": [body] }
+    ]
+  }
+  // the FAB rides a wrapper whose negative offset insets it from the corner
+  let floated = {
+    "type": "col", "offset": [-24, -24], "children": [fab_node]
+  }
+  {
+    "type": "stack", "w": w, "h": h, "main": "end", "cross": "end",
+    "children": [content, floated]
+  }
+}

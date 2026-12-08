@@ -1,0 +1,29 @@
+// The classic Flutter starter app, in pure Vela: a Scaffold with an AppBar, a
+// centered counter, and a floating "+" button that increments it. Built on
+// scaffold.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/scaffold_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use scaffold
+
+fn main() {
+  set_theme(dark_theme())
+
+  // the FAB click bumps the counter (acted on next frame, immediate-mode lag)
+  if clicked("add") { remember("count", recall("count", 0) + 1) }
+
+  let count = recall("count", 0)
+
+  let body = {
+    "type": "col", "gap": 14,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "You have pushed the button this many times:", "w": 560, "h": 32 },
+      { "type": "text", "color": color_token("accent"), "content": to_str(count), "w": 560, "h": 80 }
+    ]
+  }
+
+  let scene = scaffold("Velora Counter", body, fab("add", "+"), 700, 480)
+  ui_tick(scene)
+  scene
+}
