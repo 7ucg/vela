@@ -1,0 +1,41 @@
+// toggle.vl — a toggle-button group (Flutter's ToggleButtons), in pure Vela. A
+// joined row of buttons, each independently on/off (multi-select, unlike a
+// SegmentedButton's single choice). Picked ones are tinted.
+//
+// Built on widgets.vl's hit-routing. The on/off state of button i lives under
+// "<id>.t<i>" (bool). Cell i carries id "<id>:t<i>". Drive with toggle_route().
+// Call per frame.
+
+use uitheme
+use widgets
+
+fn tg_key(id, i) { join([id, ".t", to_str(i)], "") }
+fn tg_id(id, i) { join([id, ":t", to_str(i)], "") }
+fn tg_on(id, i) { recall(tg_key(id, i), false) } // is button i pressed?
+
+// Per-frame routing: flip a button when its cell is clicked.
+fn toggle_route(id, labels) {
+  let i = 0
+  while i < len(labels) {
+    if clicked(tg_id(id, i)) { remember(tg_key(id, i), !tg_on(id, i)) }
+    i = i + 1
+  }
+}
+
+// The joined button row. Each cell is `cw` wide; on cells use the accent tint.
+fn toggle_group(id, labels, cw) {
+  let cells = []
+  let i = 0
+  while i < len(labels) {
+    let on = tg_on(id, i)
+    let bg = if on { token("accent") } else { if hovering(tg_id(id, i)) { token("field_hi") } else { token("field") } }
+    let fg = if on { "#ffffff" } else { token("text") }
+    push(cells, {
+      "type": "row", "id": tg_id(id, i), "w": cw, "h": 42, "pad": 12, "main": "center", "cross": "center",
+      "color": hex_color(bg),
+      "children": [ { "type": "text", "color": hex_color(fg), "content": labels[i], "w": cw - 20, "h": 20 } ]
+    })
+    i = i + 1
+  }
+  { "type": "row", "radius": 10, "clip": true, "border": [1, 255, 255, 255, 30], "children": cells }
+}

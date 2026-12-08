@@ -1,0 +1,35 @@
+// A toggle-button demo: a joined row of text-style toggles (Bold / Italic /
+// Underline); each flips on its own. Built on toggle.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/toggle_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use toggle
+
+fn main() {
+  set_theme(dark_theme())
+
+  let labels = ["Bold", "Italic", "Underline"]
+  toggle_route("fmt", labels)
+
+  let on = []
+  let i = 0
+  while i < len(labels) {
+    if tg_on("fmt", i) { push(on, labels[i]) }
+    i = i + 1
+  }
+  let summary = if len(on) > 0 { join(on, " + ") } else { "none" }
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 28, "color": color_token("bg"), "w": 460, "h": 300,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Format", "w": 360, "h": 44 },
+      toggle_group("fmt", labels, 128),
+      { "type": "text", "color": hex_color(token("accent")),
+        "content": join(["on: ", summary], ""), "w": 360, "h": 26 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
