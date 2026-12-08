@@ -1,0 +1,43 @@
+// A data-table demo: a header over striped rows; tap a row to select it. Built
+// on datatable.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/datatable_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use datatable
+
+fn main() {
+  set_theme(dark_theme())
+
+  let headers = ["Name", "Role", "Pts"]
+  let widths = [150, 120, 60]
+  let rows = [
+    ["Ada", "Analyst", "92"],
+    ["Alan", "Engineer", "88"],
+    ["Grace", "Admiral", "99"],
+    ["Edsger", "Theorist", "95"]
+  ]
+  let n = len(rows)
+
+  let hit = recall("ui_click", "")
+  let r = 0
+  while r < n {
+    if hit == dt_row_id("tbl", r) { remember("tbl", r) }
+    r = r + 1
+  }
+
+  let sel = table_selected("tbl")
+  let label = if sel >= 0 { join(["selected: ", rows[sel][0]], "") } else { "tap a row" }
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 20, "color": color_token("bg"), "w": 480, "h": 420,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Leaderboard", "w": 420, "h": 44 },
+      data_table("tbl", headers, widths, rows),
+      { "type": "text", "color": color_token("text"), "content": label, "w": 420, "h": 26 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

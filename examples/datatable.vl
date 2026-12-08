@@ -1,0 +1,63 @@
+// datatable.vl — a data table (Flutter's DataTable), in pure Vela. A bold header
+// row over striped data rows with fixed column widths; tapping a row selects it
+// (accent tint).
+//
+// Built on widgets.vl's hit-routing: data row r carries id "<id>:r<r>", the
+// selected row index is stored under `id` (-1 = none). Wire taps in the program:
+//   let hit = recall("ui_click", "")
+//   ... if hit == dt_row_id(id, r) { remember(id, r) }
+// Call per frame; read with table_selected(id).
+
+use uitheme
+
+fn dt_row_id(id, r) { join([id, ":r", to_str(r)], "") }
+
+// The selected data-row index (-1 = none).
+fn table_selected(id) { recall(id, 0 - 1) }
+
+fn dt_text(txt, w, col) {
+  { "type": "text", "color": hex_color(col), "content": txt, "w": w, "h": 20 }
+}
+
+// One row of cells: `vals` laid out at `widths`, text color `col`.
+fn dt_cells(vals, widths, col) {
+  let cells = []
+  let i = 0
+  while i < len(vals) {
+    push(cells, dt_text(vals[i], widths[i], col))
+    i = i + 1
+  }
+  cells
+}
+
+// A data table `id` with `headers`, column `widths`, and `rows` (a list of
+// string lists). Header is bold-tinted; data rows stripe and highlight on select.
+fn data_table(id, headers, widths, rows) {
+  let tw = 0
+  let i = 0
+  while i < len(widths) { tw = tw + widths[i] i = i + 1 }
+  let full = tw + 32 + 16 * len(widths) // pad + gaps
+
+  let header = {
+    "type": "row", "w": full, "h": 44, "pad": 16, "gap": 16, "cross": "center",
+    "children": dt_cells(headers, widths, token("accent"))
+  }
+
+  let sel = recall(id, 0 - 1)
+  let body = [header]
+  let r = 0
+  while r < len(rows) {
+    let on = r == sel
+    let bg = if on { token("field_hi") }
+             else { if r / 2 * 2 == r { token("field") } else { token("bg") } }
+    push(body, {
+      "type": "row", "id": dt_row_id(id, r), "w": full, "h": 42, "pad": 16, "gap": 16,
+      "cross": "center", "color": hex_color(bg),
+      "children": dt_cells(rows[r], widths, token("text"))
+    })
+    r = r + 1
+  }
+
+  { "type": "col", "w": full, "radius": 12, "clip": true,
+    "border": [1, 255, 255, 255, 24], "children": body }
+}
