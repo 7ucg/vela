@@ -854,6 +854,17 @@ fn native_layout(args: &[Value]) -> Result<Value, String> {
     Ok(Value::list(cmds.iter().map(cmd_to_value).collect()))
 }
 
+/// Lay a scene value out and serialize its draw commands to a JSON array string
+/// (each a `{"cmd":…,"x":…,…}` object). This is what a non-Rust paint target
+/// consumes — e.g. the web build's canvas painter. `Err` if `scene` isn't a
+/// scene map.
+pub fn layout_json(scene: &Value) -> Result<String, String> {
+    let node = scene_to_node(scene)?;
+    let cmds = velora_engine::layout(&node);
+    let list = Value::list(cmds.iter().map(cmd_to_value).collect());
+    serde_json::to_string(&value_to_json(&list)?).map_err(|e| e.to_string())
+}
+
 /// `hit_test(scene, x, y)` → `Some([i, j, ...])` index path to the deepest node
 /// under the point (empty list = the root), or `None` if outside. Routes
 /// pointer events to widgets.

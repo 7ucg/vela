@@ -36,5 +36,15 @@ fn build_target_web_emits_bundle() {
         assert!(out.join(f).is_file(), "missing bundle file: {f}");
     }
 
+    // The bundle renders the scene on a canvas (not just prints): the page has a
+    // <canvas> and the loader drives the render entry point.
+    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    let mjs = std::fs::read_to_string(out.join("vela.mjs")).unwrap();
+    assert!(html.contains("<canvas"), "index.html has no canvas");
+    assert!(
+        mjs.contains("vela_render_vlb"),
+        "vela.mjs doesn't call the render entry point"
+    );
+
     let _ = std::fs::remove_dir_all(&out);
 }

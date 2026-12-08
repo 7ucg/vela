@@ -111,7 +111,7 @@ fn run(path: Option<&String>, execute: bool) -> ExitCode {
         return execute_program(program);
     }
 
-    let program = match compile_file(path) {
+    let program = match compile_file(path, &[]) {
         Ok(p) => p,
         Err(code) => return code,
     };
@@ -430,7 +430,7 @@ fn build(args: &[String]) -> ExitCode {
         .or_else(|| flag_value(args, "--out"))
         .unwrap_or_else(|| path.trim_end_matches(".vl").to_string() + ".vlb");
 
-    let program = match compile_file(path) {
+    let program = match compile_file(path, &[]) {
         Ok(p) => p,
         Err(code) => return code,
     };
@@ -469,8 +469,10 @@ fn build_web(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     };
 
-    // Compile (resolving `use`) on the host, ship the bytecode.
-    let program = match compile_file(path) {
+    // Compile (resolving `use`) on the host, ship the bytecode. Allow the
+    // reactive host natives (frame/mouse/recall/remember) — the web runtime
+    // registers them, so a scene program can animate and react in the browser.
+    let program = match compile_file(path, &["frame", "mouse", "recall", "remember"]) {
         Ok(p) => p,
         Err(code) => return code,
     };
@@ -524,7 +526,7 @@ fn build_bin(args: &[String]) -> ExitCode {
                 .to_string()
         });
 
-    let program = match compile_file(path) {
+    let program = match compile_file(path, &[]) {
         Ok(p) => p,
         Err(code) => return code,
     };
@@ -633,34 +635,144 @@ fn flag_value(args: &[String], name: &str) -> Option<String> {
     None
 }
 
-/// ESM loader shipped into the bundle: fetch the wasm + the `.vlb`, run it,
-/// routing each `print(...)` line to `onPrint`.
-const VELA_MJS: &str = r#"// vela.mjs — load the Vela wasm runtime and run a .vlb bytecode artifact.
-// runVlb(wasmUrl, vlbUrl, onPrint) resolves to the exit code (0 ok, 2 bad
-// artifact, 3 runtime error). Each print(...) line is handed to onPrint.
-export async function runVlb(wasmUrl, vlbUrl, onPrint = console.log) {
+/// ESM loader shipped into the bundle. `startVela` loads the wasm + the `.vlb`
+/// and, each animation frame, runs the program: if `main()` returns a scene it
+/// paints the draw commands onto the canvas (reactive — `frame()`/`mouse()`
+/// animate and react); if it returns a non-scene, it falls back to printing.
+const VELA_MJS: &str = r#"// vela.mjs — load the Vela wasm runtime, run a .vlb, render its scene.
+// startVela({ wasmUrl, vlbUrl, canvas, onPrint, onStatus }) drives a frame each
+// requestAnimationFrame. The program's main() returns a scene; the runtime lays
+// it out and hands the draw commands here as JSON, which we paint on the canvas.
+
+function painter(ctx) {
+  const rgba = (c) => `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
+  function round(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  return (cmds) => {
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    for (const c of cmds) {
+      switch (c.cmd) {
+        case "fill":
+          ctx.fillStyle = rgba(c.color);
+          ctx.fillRect(c.x, c.y, c.w, c.h);
+          break;
+        case "rounded_fill":
+          ctx.fillStyle = rgba(c.color);
+          round(c.x, c.y, c.w, c.h, c.radius);
+          ctx.fill();
+          break;
+        case "border":
+          ctx.strokeStyle = rgba(c.color);
+          ctx.lineWidth = c.width;
+          round(c.x, c.y, c.w, c.h, c.radius);
+          ctx.stroke();
+          break;
+        case "text":
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(c.x, c.y, c.w, c.h); // clip to the box, like the engine
+          ctx.clip();
+          ctx.fillStyle = "rgb(200,200,210)";
+          ctx.font = `${Math.floor(c.h)}px ui-monospace, monospace`;
+          ctx.textBaseline = "middle";
+          ctx.fillText(c.content, c.x, c.y + c.h / 2);
+          ctx.restore();
+          break;
+        case "image":
+          ctx.putImageData(new ImageData(new Uint8ClampedArray(c.rgba), c.w, c.h), c.x, c.y);
+          break;
+        case "push_clip":
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(c.x, c.y, c.w, c.h);
+          ctx.clip();
+          break;
+        case "pop_clip":
+          ctx.restore();
+          break;
+      }
+    }
+  };
+}
+
+export async function startVela({ wasmUrl, vlbUrl, canvas, onPrint = console.log, onStatus }) {
+  const ctx = canvas.getContext("2d");
+  const paint = painter(ctx);
+  const dec = new TextDecoder();
   let mem;
+  let frame = 0;
+  const mouse = { x: 0, y: 0, down: 0 };
+  let lastCmds = null; // the JSON from the most recent vela_host_render
+
   const imports = {
     env: {
-      vela_host_print: (ptr, len) => {
-        onPrint(new TextDecoder().decode(new Uint8Array(mem.buffer, ptr, len)));
-      },
+      vela_host_print: (p, n) => onPrint(dec.decode(new Uint8Array(mem.buffer, p, n))),
+      vela_host_render: (p, n) => { lastCmds = dec.decode(new Uint8Array(mem.buffer, p, n)); },
+      vela_host_frame: () => BigInt(frame),
+      vela_host_mouse_x: () => BigInt(mouse.x),
+      vela_host_mouse_y: () => BigInt(mouse.y),
+      vela_host_mouse_down: () => BigInt(mouse.down),
     },
   };
-  const wasmBytes = await (await fetch(wasmUrl)).arrayBuffer();
-  const { instance } = await WebAssembly.instantiate(wasmBytes, imports);
-  const { memory, vela_alloc, vela_free, vela_run_vlb } = instance.exports;
+  const { instance } = await WebAssembly.instantiate(await (await fetch(wasmUrl)).arrayBuffer(), imports);
+  const { memory, vela_alloc, vela_free, vela_render_vlb } = instance.exports;
   mem = memory;
   const vlb = new Uint8Array(await (await fetch(vlbUrl)).arrayBuffer());
-  const ptr = vela_alloc(vlb.length);
-  new Uint8Array(mem.buffer, ptr, vlb.length).set(vlb);
-  const code = vela_run_vlb(ptr, vlb.length);
-  vela_free(ptr, vlb.length);
-  return code;
+
+  // Map a pointer event to scene pixels (canvas backing-store coords).
+  const toScene = (e) => {
+    const r = canvas.getBoundingClientRect();
+    mouse.x = Math.round((e.clientX - r.left) * canvas.width / r.width);
+    mouse.y = Math.round((e.clientY - r.top) * canvas.height / r.height);
+  };
+  canvas.addEventListener("pointerdown", (e) => { toScene(e); mouse.down = 1; });
+  canvas.addEventListener("pointermove", (e) => toScene(e));
+  window.addEventListener("pointerup", () => { mouse.down = 0; });
+
+  function runOnce() {
+    const ptr = vela_alloc(vlb.length);
+    new Uint8Array(mem.buffer, ptr, vlb.length).set(vlb);
+    const code = vela_render_vlb(ptr, vlb.length);
+    vela_free(ptr, vlb.length);
+    return code;
+  }
+
+  function sizeFromScene(cmds) {
+    // the first command is the full-canvas bg fill → use it to size the canvas
+    const bg = cmds[0];
+    if (bg && bg.w && bg.h) { canvas.width = Math.ceil(bg.w); canvas.height = Math.ceil(bg.h); }
+  }
+
+  const code = runOnce();
+  if (code === 0 && lastCmds) {
+    const first = JSON.parse(lastCmds);
+    sizeFromScene(first);
+    paint(first);
+    if (onStatus) onStatus("scene");
+    const loop = () => {
+      frame++;
+      if (runOnce() === 0 && lastCmds) paint(JSON.parse(lastCmds));
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    return "scene";
+  }
+  // Not a scene (code 4) or an error: the program's print() output is the result.
+  if (onStatus) onStatus(code === 4 ? "print" : `error ${code}`);
+  return code === 4 ? "print" : `error ${code}`;
 }
 "#;
 
-/// The bundle's entry page: runs the program and prints into a <pre>.
+/// The bundle's entry page: renders the program's scene on a canvas, or falls
+/// back to printing its output when `main()` doesn't return a scene.
 const INDEX_HTML: &str = r#"<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -669,23 +781,34 @@ const INDEX_HTML: &str = r#"<!doctype html>
 <style>
   :root { color-scheme: dark; }
   body { font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
-         margin: 2rem auto; max-width: 48rem; padding: 0 1rem;
-         background: #0b0b0f; color: #e6e6ea; }
-  h1 { font-size: 1.1rem; color: #9aa0ff; }
+         margin: 0; min-height: 100vh; display: grid; place-items: center;
+         gap: 1rem; padding: 1.5rem; background: #0a0a10; color: #e6e6ea; }
+  canvas { max-width: 100%; box-shadow: 0 8px 40px #0008; border-radius: 6px;
+           touch-action: none; display: none; }
   #out { white-space: pre-wrap; background: #16161d; border: 1px solid #26263a;
-         border-radius: 8px; padding: 1rem; min-height: 4rem; }
+         border-radius: 8px; padding: 1rem; min-width: 20rem; display: none; }
+  #status { font-size: 12px; color: #7a7f95; }
 </style>
-<h1>Vela · running in your browser</h1>
+<canvas id="c" width="320" height="200"></canvas>
 <pre id="out"></pre>
+<div id="status">loading…</div>
 <script type="module">
-  import { runVlb } from "./vela.mjs";
+  import { startVela } from "./vela.mjs";
+  const canvas = document.getElementById("c");
   const out = document.getElementById("out");
+  const status = document.getElementById("status");
   try {
-    const code = await runVlb("./vela_wasm.wasm", "./app.vlb",
-      (line) => { out.textContent += line + "\n"; });
-    out.textContent += `\n[vela exit ${code}]`;
+    const mode = await startVela({
+      wasmUrl: "./vela_wasm.wasm",
+      vlbUrl: "./app.vlb",
+      canvas,
+      onPrint: (line) => { out.textContent += line + "\n"; },
+      onStatus: (s) => { status.textContent = s === "scene" ? "rendered from a .vl program" : s; },
+    });
+    if (mode === "scene") { canvas.style.display = "block"; }
+    else { out.style.display = "block"; } // the program printed instead of drawing
   } catch (e) {
-    out.textContent += `\n[loader error] ${e}`;
+    status.textContent = `loader error: ${e}`;
   }
 </script>
 </html>
@@ -751,7 +874,7 @@ fn eval_repl(src: &str) -> Result<Option<velavm::Value>, String> {
 
 /// Read, parse and compile a `.vl` source file. On error, prints diagnostics
 /// and returns the exit code to propagate.
-fn compile_file(path: &str) -> Result<vela_bytecode::Program, ExitCode> {
+fn compile_file(path: &str, extra_natives: &[&str]) -> Result<vela_bytecode::Program, ExitCode> {
     // Resolve `use` directives into one flat program: each module's `fn`/
     // `struct`/`enum` defs are merged; only the root file's top-level statements
     // become `main`. A visited-set dedupes shared imports and breaks cycles.
@@ -782,7 +905,7 @@ fn compile_file(path: &str) -> Result<vela_bytecode::Program, ExitCode> {
         return Err(ExitCode::FAILURE);
     }
 
-    vela_compiler::compile(&ast).map_err(|e| {
+    vela_compiler::compile_with_natives(&ast, extra_natives).map_err(|e| {
         // shortcut: after merging, spans are byte offsets into their own source
         // file, so a compile-error span can't be located unambiguously across
         // files — report it against the root file. upgrade: carry a file id per
@@ -884,7 +1007,7 @@ fn tree(path: Option<&String>) -> ExitCode {
         eprintln!("vela: expected a file, e.g. `vela tree main.vl`");
         return ExitCode::FAILURE;
     };
-    let program = match compile_file(path) {
+    let program = match compile_file(path, &[]) {
         Ok(p) => p,
         Err(code) => return code,
     };

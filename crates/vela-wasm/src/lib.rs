@@ -24,6 +24,25 @@ extern "C" {
     /// backs it with a value it bumps each `requestAnimationFrame` — the web
     /// mirror of the desktop host's `frame()` native.
     fn vela_host_frame() -> i64;
+    /// Pointer state for `mouse()` — the JS loader backs these with the canvas
+    /// pointer position (CSS px) and button/touch state (0/1).
+    fn vela_host_mouse_x() -> i64;
+    fn vela_host_mouse_y() -> i64;
+    fn vela_host_mouse_down() -> i64;
+    /// Sink for a rendered scene: the draw commands as a JSON array. The JS
+    /// loader paints them onto a canvas (vs `vela_host_print`, which is text).
+    fn vela_host_render(ptr: *const u8, len: usize);
+}
+
+fn host_render(s: &str) {
+    unsafe { vela_host_render(s.as_ptr(), s.len()) }
+}
+
+thread_local! {
+    /// Cross-frame store behind `recall`/`remember` in the reactive web loop —
+    /// the program re-runs each frame, so its state lives here, not in locals.
+    static STORE: std::cell::RefCell<std::collections::HashMap<String, Value>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 fn host_print(s: &str) {
@@ -148,5 +167,75 @@ fn run_program(prog: vela_bytecode::Program) -> i32 {
     match setup_vm(prog).run() {
         Ok(_) => 0,
         Err(_) => 3,
+    }
+}
+
+/// Register the reactive host natives — `frame()`, `mouse()`, `recall`/`remember`
+/// — the web mirror of the desktop host (backed by JS imports and `STORE`).
+fn register_reactive(vm: &mut Vm) {
+    vm.register(
+        "frame",
+        Box::new(|_: &[Value]| Ok(Value::Int(unsafe { vela_host_frame() }))),
+    );
+    vm.register(
+        "mouse",
+        Box::new(|_: &[Value]| {
+            let down = unsafe { vela_host_mouse_down() } != 0;
+            Ok(Value::map(vec![
+                (Value::str("x"), Value::Int(unsafe { vela_host_mouse_x() })),
+                (Value::str("y"), Value::Int(unsafe { vela_host_mouse_y() })),
+                (Value::str("down"), Value::Bool(down)),
+            ]))
+        }),
+    );
+    vm.register(
+        "recall",
+        Box::new(|a: &[Value]| match a {
+            [Value::Str(k), d] => Ok(STORE
+                .with(|s| s.borrow().get(k.as_str()).cloned())
+                .unwrap_or_else(|| d.clone())),
+            _ => Err("recall(key, default): key must be a string".into()),
+        }),
+    );
+    vm.register(
+        "remember",
+        Box::new(|a: &[Value]| match a {
+            [Value::Str(k), v] => {
+                STORE.with(|s| s.borrow_mut().insert(k.to_string(), v.clone()));
+                Ok(v.clone())
+            }
+            _ => Err("remember(key, value): key must be a string".into()),
+        }),
+    );
+}
+
+/// Render entry for the web build: run a `.vlb` whose `main()` returns a scene,
+/// lay it out, and hand the draw commands (JSON) to the canvas painter via
+/// `vela_host_render`. Reactive — the loader calls this each `requestAnimationFrame`,
+/// so `frame()`/`mouse()`/`recall`/`remember` animate and react. Returns 0 if a
+/// scene was rendered, 4 if `main()` ran but returned a non-scene (its `print()`
+/// output already reached the host), 2 bad artifact, 3 runtime error.
+///
+/// # Safety
+/// `ptr`/`len` must describe a valid buffer holding a `.vlb` blob.
+#[no_mangle]
+pub unsafe extern "C" fn vela_render_vlb(ptr: *const u8, len: usize) -> i32 {
+    let bytes = std::slice::from_raw_parts(ptr, len);
+    let prog = match vela_bytecode::Program::from_vlb(bytes) {
+        Ok(p) => p,
+        Err(_) => return 2,
+    };
+    let mut vm = setup_vm(prog);
+    register_reactive(&mut vm);
+    let scene = match vm.run() {
+        Ok(s) => s,
+        Err(_) => return 3,
+    };
+    match vela_std::layout_json(&scene) {
+        Ok(json) => {
+            host_render(&json);
+            0
+        }
+        Err(_) => 4, // ran, but main() didn't return a scene — it printed instead
     }
 }
