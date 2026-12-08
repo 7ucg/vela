@@ -14,30 +14,22 @@ use jni::sys::jobject;
 use jni::JNIEnv;
 use ndk::native_window::NativeWindow;
 use raw_window_handle::{
-    AndroidDisplayHandle, AndroidNdkWindowHandle, HasDisplayHandle, HasWindowHandle,
-    RawDisplayHandle, RawWindowHandle,
+    AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
 use std::ptr::NonNull;
 
-/// A thin wrapper so an `ANativeWindow` satisfies wgpu's surface-target traits.
-struct AndroidWindow(NativeWindow);
-
-impl HasWindowHandle for AndroidWindow {
-    fn window_handle(
-        &self,
-    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
-        let ptr = NonNull::new(self.0.ptr().as_ptr().cast()).unwrap();
-        let handle = RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(ptr));
-        Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(handle) })
-    }
-}
-impl HasDisplayHandle for AndroidWindow {
-    fn display_handle(
-        &self,
-    ) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
-        let handle = RawDisplayHandle::Android(AndroidDisplayHandle::new());
-        Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(handle) })
-    }
+/// Route wgpu's `log` output and Rust panic messages to logcat (once). Without
+/// this, a panic's message goes to stderr (dropped on Android) — only the
+/// native backtrace survives, which hides *why* it aborted.
+fn init_logging() {
+    use std::sync::Once;
+    static START: Once = Once::new();
+    START.call_once(|| {
+        android_logger::init_once(
+            android_logger::Config::default().with_max_level(log::LevelFilter::Info),
+        );
+        std::panic::set_hook(Box::new(|info| log::error!("{info}")));
+    });
 }
 
 /// `MainActivity.surfaceCreated` → render one frame of the quad into the view.
@@ -50,6 +42,7 @@ pub extern "system" fn Java_dev_vela_spike_MainActivity_nativeSurfaceCreated(
     _this: JObject,
     surface: jobject,
 ) {
+    init_logging();
     let window = unsafe {
         NativeWindow::from_surface(env.get_native_interface(), surface as *mut _)
             .expect("ANativeWindow_fromSurface")
@@ -59,11 +52,22 @@ pub extern "system" fn Java_dev_vela_spike_MainActivity_nativeSurfaceCreated(
 
 async fn render_once(window: NativeWindow) {
     let (w, h) = (window.width().max(1) as u32, window.height().max(1) as u32);
-    let win = AndroidWindow(window);
 
-    let instance = wgpu::Instance::default();
+    // Vulkan only: the GL/EGL fallback wants an EGL display handle the Android
+    // window handoff can't give. Adreno speaks Vulkan.
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    // Build the target by hand: `from_window` leaves the display handle None, and
+    // wgpu-core rejects (instance None, surface None) with MissingDisplayHandle.
+    // `window` outlives the single synchronous frame below, so its ptr stays valid.
+    let window_ptr = NonNull::new(window.ptr().as_ptr().cast()).unwrap();
     let surface = unsafe {
-        instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::from_window(&win).unwrap())
+        instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(RawDisplayHandle::Android(AndroidDisplayHandle::new())),
+            raw_window_handle: RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(window_ptr)),
+        })
     }
     .expect("create_surface");
 
@@ -76,7 +80,12 @@ async fn render_once(window: NativeWindow) {
         .await
         .expect("no suitable GPU adapter");
     let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor::default())
+        .request_device(&wgpu::DeviceDescriptor {
+            // Desktop-default limits exceed many mobile GPUs (e.g. Adreno); ask
+            // for the downlevel set, bumped to the adapter's real max resolution.
+            required_limits: wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits()),
+            ..Default::default()
+        })
         .await
         .expect("no device");
 
