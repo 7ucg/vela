@@ -26,6 +26,18 @@ fn tri(n) {
   if p < 150 { p } else { 300 - p }
 }
 
+fn clamp(v, lo, hi) {
+  if v < lo { lo } else { if v > hi { hi } else { v } }
+}
+
+// Knob offset: follow the pointer while the button is down (drag), else animate.
+// Track sits at col pad 16; knob is 30 wide, so center = x - 16 - 15. The knob
+// slides 0..150 (track 180 - knob 30).
+fn knob_dx() {
+  let m = mouse()
+  if m["down"] { clamp(m["x"] - 31, 0, 150) } else { tri(frame()) }
+}
+
 // a 180px track that clips a 30px knob sliding across it
 fn slider(dx) {
   {
@@ -50,7 +62,7 @@ fn slider(dx) {
 }
 
 fn main() {
-  let dx = tri(frame())
+  let dx = knob_dx()
   {
     "type": "col",
     "pad": 16,

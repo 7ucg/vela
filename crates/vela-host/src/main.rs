@@ -3,8 +3,10 @@
 //! Vela+Velora an actual UI runtime: the language builds the scene, the GPU
 //! backend paints it on screen.
 //!
-//! The host re-runs the program every frame (immediate mode) and provides a
-//! `frame()` native returning a frame counter, so a `.vl` program can animate.
+//! The host re-runs the program every frame (immediate mode) and exposes two
+//! host natives so a `.vl` program can animate and react to input:
+//!   - `frame()`  -> the frame counter (Int)
+//!   - `mouse()`  -> `{ "x": Int, "y": Int, "down": Bool }` (window pixels)
 //!
 //! Usage: `vela-host <file.vl>` (defaults to the bundled `app.vl`).
 
@@ -16,16 +18,26 @@ use velavm::{Value, Vm};
 use velora_engine::{layout, measure, Color};
 use velora_gpu::WindowRenderer;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 const BG: Color = [12, 12, 18, 255];
 
-/// Read a `.vl` file into a VM with the host's `frame()` native registered, plus
-/// the shared frame counter to bump before each run. Exits with a diagnostic on
-/// any read/parse/compile error.
-fn load(path: &str) -> (Vm, Rc<Cell<i64>>) {
+/// Mouse state shared with the `mouse()` native: (x, y) in window pixels and
+/// whether the left button is down.
+type Mouse = Rc<Cell<(i64, i64, bool)>>;
+
+struct Host {
+    vm: Vm,
+    frame: Rc<Cell<i64>>,
+    mouse: Mouse,
+}
+
+/// Read a `.vl` file into a VM with the host natives (`frame`, `mouse`)
+/// registered, plus the shared state cells the window updates. Exits with a
+/// diagnostic on any read/parse/compile error.
+fn load(path: &str) -> Host {
     let src = std::fs::read_to_string(path).unwrap_or_else(|e| {
         eprintln!("vela-host: cannot read {path}: {e}");
         std::process::exit(1);
@@ -34,17 +46,31 @@ fn load(path: &str) -> (Vm, Rc<Cell<i64>>) {
         eprintln!("vela-host: {path}: {e}");
         std::process::exit(1);
     });
+
     let frame = Rc::new(Cell::new(0i64));
     let f = frame.clone();
-    // `frame()` → the current frame number, so a program can animate.
-    vm.register("frame", Box::new(move |_args| Ok(Value::Int(f.get()))));
-    (vm, frame)
+    vm.register("frame", Box::new(move |_| Ok(Value::Int(f.get()))));
+
+    let mouse: Mouse = Rc::new(Cell::new((0, 0, false)));
+    let m = mouse.clone();
+    vm.register(
+        "mouse",
+        Box::new(move |_| {
+            let (x, y, down) = m.get();
+            Ok(Value::map(vec![
+                (Value::str("x"), Value::Int(x)),
+                (Value::str("y"), Value::Int(y)),
+                (Value::str("down"), Value::Bool(down)),
+            ]))
+        }),
+    );
+
+    Host { vm, frame, mouse }
 }
 
 struct App {
-    vm: Vm,
-    frame: Rc<Cell<i64>>,
-    label: String, // path, for runtime-error messages
+    host: Host,
+    label: String,
     win_size: (u32, u32),
     window: Option<Arc<Window>>,
     renderer: Option<WindowRenderer>,
@@ -53,7 +79,7 @@ struct App {
 impl App {
     /// Run the program once for the current frame and return its draw commands.
     fn render_frame(&self) -> Vec<velora_engine::DrawCmd> {
-        let scene = self.vm.run().unwrap_or_else(|e| {
+        let scene = self.host.vm.run().unwrap_or_else(|e| {
             eprintln!("vela-host: {}: runtime error: {e}", self.label);
             std::process::exit(1);
         });
@@ -96,8 +122,20 @@ impl ApplicationHandler for App {
                     r.resize(size.width, size.height);
                 }
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                let (_, _, down) = self.host.mouse.get();
+                self.host
+                    .mouse
+                    .set((position.x as i64, position.y as i64, down));
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                if button == MouseButton::Left {
+                    let (x, y, _) = self.host.mouse.get();
+                    self.host.mouse.set((x, y, state == ElementState::Pressed));
+                }
+            }
             WindowEvent::RedrawRequested => {
-                self.frame.set(self.frame.get().wrapping_add(1));
+                self.host.frame.set(self.host.frame.get().wrapping_add(1));
                 let cmds = self.render_frame();
                 if let Some(r) = self.renderer.as_mut() {
                     r.draw(&cmds, BG);
@@ -116,11 +154,11 @@ fn main() {
         // default to the bundled demo next to this crate's manifest
         format!("{}/app.vl", env!("CARGO_MANIFEST_DIR"))
     });
-    let (vm, frame) = load(&path);
+    let host = load(&path);
 
     // Size the window from the frame-0 scene (stable: animation uses `offset`,
     // which doesn't change layout flow).
-    let node0 = scene_of(&vm.run().unwrap_or_else(|e| {
+    let node0 = scene_of(&host.vm.run().unwrap_or_else(|e| {
         eprintln!("vela-host: {path}: runtime error: {e}");
         std::process::exit(1);
     }))
@@ -131,8 +169,7 @@ fn main() {
     let size = measure(&node0);
 
     let mut app = App {
-        vm,
-        frame,
+        host,
         label: path,
         win_size: (size.w.ceil() as u32 + 48, size.h.ceil() as u32 + 32),
         window: None,
