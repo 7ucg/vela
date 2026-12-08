@@ -1,0 +1,54 @@
+// carousel.vl — a paged carousel (Flutter's PageView / CarouselView), in pure
+// Vela. A clipped viewport showing one page at a time; changing the page slides
+// the new one in from the left or right, with a row of position dots.
+//
+// Built on widgets.vl's hit-routing and anim.vl's easing. The current page index
+// is stored under `id`. Advance with carousel_next/prev(id, n), e.g.:
+//   if clicked("prev") { carousel_prev("hero", n) }
+//   if clicked("next") { carousel_next("hero", n) }
+// Call per frame; the page body is chosen by the program from carousel_index(id).
+
+use uitheme
+use anim
+
+fn carousel_index(id) { recall(id, 0) }
+
+// Go to page `i` (clamped), recording the slide direction and restarting the anim.
+fn carousel_go(id, i, n) {
+  let cur = recall(id, 0)
+  let ni = max(0, min(i, n - 1))
+  if ni != cur {
+    remember(join([id, ".dir"], ""), if ni > cur { 1 } else { 0 - 1 })
+    remember(id, ni)
+    reset(id)
+  }
+}
+fn carousel_next(id, n) { carousel_go(id, recall(id, 0) + 1, n) }
+fn carousel_prev(id, n) { carousel_go(id, recall(id, 0) - 1, n) }
+
+// A row of `n` dots with `cur` highlighted.
+fn carousel_dots(id, n, cur) {
+  let ds = []
+  let i = 0
+  while i < n {
+    let on = i == cur
+    let c = if on { token("accent") } else { token("field_hi") }
+    let s = if on { 12 } else { 8 }
+    push(ds, { "type": "col", "w": s, "h": s, "radius": s / 2, "color": hex_color(c) })
+    i = i + 1
+  }
+  { "type": "row", "gap": 8, "cross": "center", "main": "center", "h": 16, "children": ds }
+}
+
+// The sliding viewport for carousel `id`, showing `page` (the body the program
+// picked for the current index), `w`×`h`. Clips so the incoming page slides in.
+fn carousel(id, page, w, h) {
+  let t = anim(id, 12)
+  let dir = recall(join([id, ".dir"], ""), 1)
+  let dx = lerp(to_float(dir) * to_float(w), 0.0, ease_out(t))
+  {
+    "type": "stack", "w": w, "h": h, "radius": 16, "clip": true,
+    "color": hex_color(token("field")),
+    "children": [ { "type": "col", "w": w, "h": h, "offset": [dx, 0], "children": [page] } ]
+  }
+}

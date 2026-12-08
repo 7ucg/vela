@@ -1,0 +1,53 @@
+// A carousel / PageView demo: three pages with ‹ › controls and position dots;
+// changing page slides the new one in. Built on carousel.vl + widgets.vl.
+//   vela build --target web examples/carousel_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use carousel
+
+fn page_body(title, body, tint, w, h) {
+  {
+    "type": "col", "w": w, "h": h, "pad": 32, "gap": 14, "main": "center", "cross": "center",
+    "color": hex_color(tint),
+    "children": [
+      { "type": "text", "color": hex_color("#ffffff"), "content": title, "w": w - 64, "h": 48 },
+      { "type": "text", "color": hex_color("#ffffff"), "content": body, "w": w - 64, "h": 48 }
+    ]
+  }
+}
+
+fn main() {
+  set_theme(dark_theme())
+
+  let titles = ["Welcome", "Fast", "Yours"]
+  let bodies = ["Swipe through the tour.", "Rendered every frame.", "Build it in pure Vela."]
+  let tints  = ["#3b4cc0", "#1f9d6b", "#b0543a"]
+  let n = len(titles)
+
+  if clicked("prev") { carousel_prev("hero", n) }
+  if clicked("next") { carousel_next("hero", n) }
+
+  let w = 380
+  let ph = 220
+  let cur = carousel_index("hero")
+  let page = page_body(titles[cur], bodies[cur], tints[cur], w, ph)
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 22, "color": color_token("bg"), "w": 480, "h": 420,
+    "cross": "center",
+    "children": [
+      carousel("hero", page, w, ph),
+      carousel_dots("hero", n, cur),
+      {
+        "type": "row", "w": w, "gap": 12, "main": "center",
+        "children": [
+          button("prev", "‹ Prev", 130, 48),
+          button("next", "Next ›", 130, 48)
+        ]
+      }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
