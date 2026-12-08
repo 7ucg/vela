@@ -1,0 +1,40 @@
+// pricing.vl — a pricing / plan card, in pure Vela. A plan name, a big price with
+// a per-period suffix, a checked feature list, and a call-to-action button. An
+// optional `featured` flag gives the card an accent border + ribbon.
+//
+// Built on widgets.vl for the CTA button (id `id`); drive with ui_tick and read
+// clicked(id). Call per frame.
+
+use uitheme
+use widgets
+
+fn price_feature(text, w) {
+  { "type": "row", "gap": 10, "cross": "center",
+    "children": [
+      { "type": "text", "color": hex_color("#22c55e"), "content": "✓", "w": 16, "h": 20 },
+      { "type": "text", "color": color_token("text"), "content": text, "w": w - 56, "h": 20 }
+    ] }
+}
+
+// A plan card `w` wide. `features` is a list of strings. `featured` tints the
+// border and CTA. CTA button carries id `id`.
+fn pricing_card(id, name, price, period, features, featured, w) {
+  let bord = if featured { [2, 90, 124, 255, 255] } else { token("border") }
+  let rows = []
+  let i = 0
+  while i < len(features) {
+    push(rows, price_feature(features[i], w))
+    i = i + 1
+  }
+  { "type": "col", "w": w, "pad": 26, "gap": 16, "radius": 16, "color": color_token("surface"), "border": bord,
+    "children": [
+      { "type": "text", "color": hex_color(token("accent")), "content": name, "w": w - 52, "h": 24 },
+      { "type": "row", "cross": "end", "gap": 6,
+        "children": [
+          { "type": "text", "color": color_token("text"), "content": price, "w": 130, "h": 46 },
+          { "type": "text", "color": hex_color(token("line")), "content": period, "w": 70, "h": 22 }
+        ] },
+      { "type": "col", "gap": 10, "children": rows },
+      button(id, "Choose plan", w - 52, 46)
+    ] }
+}

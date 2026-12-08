@@ -1,0 +1,31 @@
+// A pricing demo: two plan cards side by side, the Pro plan featured; clicking a
+// plan records the choice. Built on pricing.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/pricing_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use pricing
+
+fn main() {
+  set_theme(dark_theme())
+
+  if clicked("free") { remember("plan", "Free") }
+  if clicked("pro") { remember("plan", "Pro") }
+  let chosen = recall("plan", "none")
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 20, "color": color_token("bg"), "w": 660, "h": 520,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Plans", "w": 400, "h": 40 },
+      { "type": "row", "gap": 20,
+        "children": [
+          pricing_card("free", "Free", "$0", "/mo", ["1 project", "Community help", "1 GB storage"], false, 270),
+          pricing_card("pro", "Pro", "$12", "/mo", ["Unlimited apps", "Priority support", "100 GB storage", "Custom domains"], true, 270)
+        ] },
+      { "type": "text", "color": hex_color(token("accent")),
+        "content": join(["selected: ", chosen], ""), "w": 400, "h": 24 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
