@@ -110,6 +110,16 @@ pub fn compile(ast: &AstProgram) -> Result<Program, CompileError> {
     Compiler::new().run(ast)
 }
 
+/// Compile, declaring `extra_natives` as additional native names a host will
+/// register on the VM at runtime (e.g. `frame`), so calls to them resolve
+/// instead of failing name resolution as undefined.
+pub fn compile_with_natives(
+    ast: &AstProgram,
+    extra_natives: &[&str],
+) -> Result<Program, CompileError> {
+    Compiler::with_natives(extra_natives).run(ast)
+}
+
 #[derive(Clone)]
 enum Upval {
     ParentLocal(u16),
@@ -154,6 +164,9 @@ struct Compiler {
     frames: Vec<Frame>,
     fns: HashMap<String, u32>,
     variants: HashMap<String, VariantInfo>,
+    /// Extra native names a host declares (beyond `NATIVE_NAMES`), so a call to
+    /// a host-provided native resolves instead of erroring as undefined.
+    extra_natives: Vec<String>,
 }
 
 type CR<T> = Result<T, CompileError>;
@@ -210,7 +223,14 @@ impl Compiler {
             frames: Vec::new(),
             fns: HashMap::new(),
             variants,
+            extra_natives: Vec::new(),
         }
+    }
+
+    fn with_natives(extra: &[&str]) -> Self {
+        let mut c = Self::new();
+        c.extra_natives = extra.iter().map(|s| s.to_string()).collect();
+        c
     }
 
     fn run(mut self, ast: &AstProgram) -> CR<Program> {
@@ -388,8 +408,8 @@ impl Compiler {
         idx
     }
 
-    fn is_native(name: &str) -> bool {
-        NATIVE_NAMES.contains(&name)
+    fn is_native(&self, name: &str) -> bool {
+        NATIVE_NAMES.contains(&name) || self.extra_natives.iter().any(|n| n == name)
     }
 
     // ---- statements ----
@@ -650,7 +670,7 @@ impl Compiler {
             self.emit(Op::MakeEnum(nk, info.tag, 0));
             return Ok(());
         }
-        if Self::is_native(name) {
+        if self.is_native(name) {
             return err(
                 span,
                 format!("`{name}` is a capability; call it, don't use it as a value"),
@@ -773,7 +793,7 @@ impl Compiler {
                 return Ok(());
             }
             // native?
-            if Self::is_native(name) {
+            if self.is_native(name) {
                 for a in args {
                     self.expr(&a.value)?;
                 }

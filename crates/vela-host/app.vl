@@ -1,33 +1,56 @@
 // A Vela program that describes a UI and RETURNS the scene from main().
-// vela-host runs this, then renders the returned scene into a window.
-// (Unlike examples/*.vl, which call layout() and print — here the host lays out.)
+// vela-host runs this EVERY FRAME and provides frame() (the frame counter), so
+// the scene can animate. Here a knob slides back and forth inside a clipped
+// track. (Unlike examples/*.vl, which call layout() and print — the host lays
+// out and renders what main() returns.)
 
 fn card(title, body) {
   {
     "type": "col",
-    "w": 220,
+    "w": 240,
     "pad": 12,
     "gap": 8,
     "radius": 8,
     "color": hex_color("#1c1e2a"),
     "children": [
-      { "type": "text", "content": title, "w": 196, "h": 20 },
-      { "type": "row", "w": 196, "h": 1, "color": hex_color("#3a3d4a"), "children": [] },
-      { "type": "text", "content": body, "w": 196, "h": 16 },
+      { "type": "text", "content": title, "w": 216, "h": 20 },
+      { "type": "row", "w": 216, "h": 1, "color": hex_color("#3a3d4a"), "children": [] },
+      { "type": "text", "content": body, "w": 216, "h": 16 }
+    ]
+  }
+}
+
+// triangle wave 0 -> 150 -> 0 over a 300-frame period
+fn tri(n) {
+  let p = n % 300
+  if p < 150 { p } else { 300 - p }
+}
+
+// a 180px track that clips a 30px knob sliding across it
+fn slider(dx) {
+  {
+    "type": "row",
+    "w": 180,
+    "h": 30,
+    "radius": 8,
+    "clip": true,
+    "color": hex_color("#20222e"),
+    "children": [
       {
         "type": "row",
-        "gap": 8,
-        "children": [
-          { "type": "row", "w": 72, "h": 30, "radius": 6, "color": hex_color("#3c78c8"), "children": [] },
-          { "type": "row", "w": 72, "h": 30, "radius": 6, "color": hex_color("#2c8c6e"), "children": [] }
-        ]
+        "w": 30,
+        "h": 30,
+        "radius": 8,
+        "offset": [dx, 0],
+        "color": hex_color("#3c78c8"),
+        "children": []
       }
     ]
   }
 }
 
 fn main() {
-  // the last expression is main's return value — the scene the host renders
+  let dx = tri(frame())
   {
     "type": "col",
     "pad": 16,
@@ -35,7 +58,8 @@ fn main() {
     "color": hex_color("#12121a"),
     "children": [
       card("Velora", "Rendered from a .vl program"),
-      card("velavm", "Driving the UI on the GPU")
+      card("velavm", "Driving the UI on the GPU"),
+      slider(dx)
     ]
   }
 }

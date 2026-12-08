@@ -33,3 +33,24 @@ fn non_scene_return_is_an_error() {
     let err = vela_host::build_scene("fn main() { 42 }").unwrap_err();
     assert!(err.contains("scene map"), "unexpected error: {err}");
 }
+
+#[test]
+fn frame_native_drives_scene() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    // The reactive loop: one VM, a host `frame()` native, re-run per frame — a
+    // different frame count must yield a different scene (here, a wider box).
+    let src = r##"fn main() {
+        { "type": "row", "w": 20 + frame(), "h": 10, "color": hex_color("#ffffff"), "children": [] }
+    }"##;
+    let mut vm = vela_host::compile_src(src).expect("compile");
+    let frame = Rc::new(Cell::new(0i64));
+    let f = frame.clone();
+    vm.register("frame", Box::new(move |_| Ok(velavm::Value::Int(f.get()))));
+
+    frame.set(0);
+    let w0 = velora_engine::measure(&vela_host::scene_of(&vm.run().unwrap()).unwrap()).w;
+    frame.set(100);
+    let w100 = velora_engine::measure(&vela_host::scene_of(&vm.run().unwrap()).unwrap()).w;
+    assert!(w100 > w0, "frame() must change the scene ({w0} -> {w100})");
+}
