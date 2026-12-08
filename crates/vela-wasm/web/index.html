@@ -1,0 +1,104 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Vela on the web</title>
+<style>
+  body { margin: 0; background: #0a0a10; color: #cfd2e0;
+         font: 14px system-ui, sans-serif; display: grid;
+         place-items: center; min-height: 100vh; gap: 16px; padding: 24px; }
+  canvas { image-rendering: pixelated; box-shadow: 0 8px 40px #0008; border-radius: 6px; }
+  #status { font: 12px ui-monospace, monospace; color: #7a7f95; }
+</style>
+<canvas id="c" width="272" height="198"></canvas>
+<div id="status">loading…</div>
+<script type="module">
+  // Load the Vela core (wasm), run ui.vl, catch its JSON draw-command dump via
+  // the print bridge, and paint the commands onto the canvas. The SAME engine
+  // layout as the desktop host — only the paint target (2D canvas) differs.
+  const status = document.getElementById("status");
+  const ctx = document.getElementById("c").getContext("2d");
+  const rgba = (c) => `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
+
+  function roundRect(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function paint(cmds) {
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    for (const c of cmds) {
+      switch (c.cmd) {
+        case "fill":
+          ctx.fillStyle = rgba(c.color);
+          ctx.fillRect(c.x, c.y, c.w, c.h);
+          break;
+        case "rounded_fill":
+          ctx.fillStyle = rgba(c.color);
+          roundRect(c.x, c.y, c.w, c.h, c.radius);
+          ctx.fill();
+          break;
+        case "border":
+          ctx.strokeStyle = rgba(c.color);
+          ctx.lineWidth = c.width;
+          roundRect(c.x, c.y, c.w, c.h, c.radius);
+          ctx.stroke();
+          break;
+        case "text":
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(c.x, c.y, c.w, c.h); // clip to the box, like the engine does
+          ctx.clip();
+          ctx.fillStyle = "rgb(200,200,210)";
+          ctx.font = `${Math.floor(c.h)}px ui-monospace, monospace`;
+          ctx.textBaseline = "middle";
+          ctx.fillText(c.content, c.x, c.y + c.h / 2);
+          ctx.restore();
+          break;
+        case "image": {
+          const img = new ImageData(new Uint8ClampedArray(c.rgba), c.w, c.h);
+          ctx.putImageData(img, c.x, c.y);
+          break;
+        }
+        case "push_clip":
+          ctx.save();
+          roundRect(c.x, c.y, c.w, c.h, 0);
+          ctx.clip();
+          break;
+        case "pop_clip":
+          ctx.restore();
+          break;
+      }
+    }
+  }
+
+  let mem;
+  const out = [];
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("./vela_wasm.wasm"), {
+    env: {
+      vela_host_print: (ptr, len) =>
+        out.push(new TextDecoder().decode(new Uint8Array(mem.buffer, ptr, len))),
+    },
+  });
+  const { memory, vela_alloc, vela_free, vela_run } = instance.exports;
+  mem = memory;
+
+  const src = await (await fetch("./ui.vl")).text();
+  const enc = new TextEncoder().encode(src);
+  const ptr = vela_alloc(enc.length);
+  new Uint8Array(mem.buffer, ptr, enc.length).set(enc);
+  const code = vela_run(ptr, enc.length);
+  vela_free(ptr, enc.length);
+
+  if (code !== 0) {
+    status.textContent = `vela-wasm error (exit ${code})`;
+  } else {
+    const cmds = JSON.parse(out.join(""));
+    paint(cmds);
+    status.textContent = `${cmds.length} draw commands · one .vl, rendered in the browser`;
+  }
+</script>

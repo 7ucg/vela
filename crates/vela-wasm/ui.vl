@@ -1,0 +1,35 @@
+// The SAME Vela scene the desktop host renders, built for the web: main() lays
+// the scene out with the engine and prints the draw commands as JSON. The HTML
+// loader (web/index.html) runs this in wasm, catches the JSON via the print
+// bridge, and paints the commands onto a <canvas>. One language, one scene,
+// desktop and browser.
+
+fn card(title, body) {
+  {
+    "type": "col",
+    "w": 240,
+    "pad": 12,
+    "gap": 8,
+    "radius": 8,
+    "color": hex_color("#1c1e2a"),
+    "children": [
+      { "type": "text", "content": title, "w": 216, "h": 20 },
+      { "type": "row", "w": 216, "h": 1, "color": hex_color("#3a3d4a"), "children": [] },
+      { "type": "text", "content": body, "w": 216, "h": 16 }
+    ]
+  }
+}
+
+fn main() {
+  let scene = {
+    "type": "col",
+    "pad": 16,
+    "gap": 12,
+    "color": hex_color("#12121a"),
+    "children": [
+      card("Velora", "Rendered from a .vl program"),
+      card("velavm", "Same scene, now in the browser")
+    ]
+  }
+  print(json_stringify(layout(scene)))
+}
