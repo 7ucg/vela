@@ -1,0 +1,48 @@
+// searchbar.vl — a search bar with live results (Flutter's SearchBar /
+// SearchAnchor), in pure Vela. A focusable text field over a list that filters
+// as you type (case-insensitive substring).
+//
+// Built on widgets.vl's text_input + hit-routing. The query is the text stored
+// under the field id; read it with search_query(id). Call per frame; filtering
+// is done by the program with search_filter(query, items).
+
+use uitheme
+use widgets
+
+// The current query string typed into search field `id`.
+fn search_query(id) { join(recall(id, []), "") }
+
+// The items of `items` that contain `query` (case-insensitive). Empty query
+// returns all.
+fn search_filter(query, items) {
+  let q = lower(query)
+  if q == "" { items }
+  else {
+    let out = []
+    let i = 0
+    while i < len(items) {
+      if contains(lower(items[i]), q) { push(out, items[i]) }
+      i = i + 1
+    }
+    out
+  }
+}
+
+// A result list node for `results`, `w` wide. Shows a muted "No matches" row
+// when empty.
+fn search_results(results, w) {
+  let rows = []
+  if len(results) == 0 {
+    push(rows, { "type": "row", "w": w, "h": 40, "pad": 12, "cross": "center",
+      "children": [ { "type": "text", "color": hex_color(token("field_hi")), "content": "No matches", "w": w - 24, "h": 20 } ] })
+  } else {
+    let i = 0
+    while i < len(results) {
+      push(rows, { "type": "row", "w": w, "h": 40, "pad": 12, "cross": "center",
+        "color": hex_color(token("field")),
+        "children": [ { "type": "text", "color": color_token("text"), "content": results[i], "w": w - 24, "h": 20 } ] })
+      i = i + 1
+    }
+  }
+  { "type": "col", "w": w, "gap": 4, "children": rows }
+}

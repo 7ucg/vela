@@ -1,0 +1,28 @@
+// A search-bar demo: type to filter a list live (case-insensitive). Click the
+// field to focus, then type. Built on searchbar.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/searchbar_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use searchbar
+
+fn main() {
+  set_theme(dark_theme())
+
+  let items = ["Apple", "Apricot", "Banana", "Blueberry", "Cherry", "Grape", "Mango", "Orange"]
+  let w = 360
+
+  let q = search_query("q")
+  let results = search_filter(q, items)
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 16, "color": color_token("bg"), "w": 460, "h": 480,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Search fruit", "w": w, "h": 40 },
+      text_input("q", "Type to filter…", w, 52),
+      search_results(results, w)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
