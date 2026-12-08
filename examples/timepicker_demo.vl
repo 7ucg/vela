@@ -1,0 +1,28 @@
+// A time-picker demo: hour/minute spinners with ▲/▼; the chosen time shows below.
+// Built on timepicker.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/timepicker_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use timepicker
+
+fn main() {
+  set_theme(dark_theme())
+
+  if clicked("t.h.up") { tp_adj("t", "h", 1, 0, 23) }
+  if clicked("t.h.dn") { tp_adj("t", "h", 0 - 1, 0, 23) }
+  if clicked("t.m.up") { tp_adj("t", "m", 5, 0, 59) }
+  if clicked("t.m.dn") { tp_adj("t", "m", 0 - 5, 0, 59) }
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 24, "color": color_token("bg"), "w": 420, "h": 340,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Set time", "w": 320, "h": 44 },
+      time_picker("t"),
+      { "type": "text", "color": hex_color(token("accent")), "content": tp_text("t"), "w": 320, "h": 36 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

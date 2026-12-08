@@ -1,0 +1,56 @@
+// timepicker.vl — a time picker spinner (Flutter's TimePicker, spinner style),
+// in pure Vela. Two columns — hours (0–23) and minutes (0–59) — each with ▲/▼
+// steppers, clamped to range.
+//
+// Built on widgets.vl's hit-routing. Hour/minute are stored under "<id>.h" /
+// "<id>.m". Button ids are "<id>.h.up/.dn" and "<id>.m.up/.dn". Wire in the
+// program with tp_adj, e.g.:
+//   if clicked("t.h.up") { tp_adj("t", "h", 1, 0, 23) }
+// Call per frame; read with tp_hour(id) / tp_min(id) / tp_text(id).
+
+use uitheme
+
+fn tp_key(id, f) { join([id, ".", f], "") }
+fn tp_hour(id) { recall(tp_key(id, "h"), 9) }
+fn tp_min(id) { recall(tp_key(id, "m"), 0) }
+fn tp_pad2(n) { if n < 10 { join(["0", to_str(n)], "") } else { to_str(n) } }
+fn tp_text(id) { join([tp_pad2(tp_hour(id)), ":", tp_pad2(tp_min(id))], "") }
+
+// Adjust field `f` ("h" or "m") by `delta`, clamped to [lo, hi].
+fn tp_adj(id, f, delta, lo, hi) {
+  let k = tp_key(id, f)
+  let v = if f == "h" { recall(k, 9) } else { recall(k, 0) }
+  remember(k, max(lo, min(v + delta, hi)))
+}
+
+fn tp_arrow(bid, glyph) {
+  let bg = if hovering(bid) { token("field_hi") } else { token("field") }
+  { "type": "row", "id": bid, "w": 72, "h": 40, "radius": 10, "main": "center", "cross": "center",
+    "color": hex_color(bg),
+    "children": [ { "type": "text", "color": color_token("text"), "content": glyph, "w": 20, "h": 22 } ] }
+}
+
+fn tp_col(id, f, value) {
+  {
+    "type": "col", "gap": 10, "cross": "center",
+    "children": [
+      tp_arrow(join([id, ".", f, ".up"], ""), "▲"),
+      { "type": "row", "w": 72, "h": 60, "radius": 12, "main": "center", "cross": "center",
+        "color": hex_color(token("field_hi")),
+        "children": [ { "type": "text", "color": color_token("text"), "content": tp_pad2(value), "w": 48, "h": 34 } ] },
+      tp_arrow(join([id, ".", f, ".dn"], ""), "▼")
+    ]
+  }
+}
+
+// The hh:mm spinner for `id`.
+fn time_picker(id) {
+  {
+    "type": "row", "gap": 14, "cross": "center",
+    "children": [
+      tp_col(id, "h", tp_hour(id)),
+      { "type": "text", "color": color_token("text"), "content": ":", "w": 16, "h": 40 },
+      tp_col(id, "m", tp_min(id))
+    ]
+  }
+}
