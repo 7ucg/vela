@@ -1,0 +1,39 @@
+// callout.vl — inline alert callouts (info / success / warning / error), in pure
+// Vela. A tinted panel with a leading glyph, a bold title and a message, plus a
+// coloured left accent bar. Pure render — no state. Four kinds via one `kind`.
+
+use uitheme
+
+// Per-kind glyph + accent colour.
+fn callout_tint(kind) {
+  if kind == "success" { "#22c55e" }
+  else { if kind == "warning" { "#f59e0b" }
+  else { if kind == "error" { "#ef4444" }
+  else { token("accent") } } } // default: info
+}
+fn callout_glyph(kind) {
+  if kind == "success" { "✓" }
+  else { if kind == "warning" { "!" }
+  else { if kind == "error" { "✕" }
+  else { "i" } } }
+}
+
+// A callout `w` wide: left accent bar, round glyph badge, title + message column.
+fn callout(kind, title, msg, w) {
+  let tint = callout_tint(kind)
+  { "type": "row", "w": w, "radius": 12, "clip": true, "color": color_token("surface"),
+    "border": token("border"),
+    "children": [
+      { "type": "row", "w": 5, "h": 78, "color": hex_color(tint) },
+      { "type": "row", "flex": 1, "pad": 16, "gap": 14, "cross": "start",
+        "children": [
+          { "type": "row", "w": 28, "h": 28, "radius": 14, "main": "center", "cross": "center", "color": hex_color(tint),
+            "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": callout_glyph(kind), "w": 16, "h": 18 } ] },
+          { "type": "col", "flex": 1, "gap": 5,
+            "children": [
+              { "type": "text", "color": hex_color(tint), "content": title, "w": w - 90, "h": 22 },
+              { "type": "text", "color": color_token("text"), "content": msg, "w": w - 90, "h": 20 }
+            ] }
+        ] }
+    ] }
+}

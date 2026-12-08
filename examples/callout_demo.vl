@@ -1,0 +1,22 @@
+// A callout demo: the four alert kinds stacked. Built on callout.vl + uitheme.vl.
+//   vela build --target web examples/callout_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use callout
+
+fn main() {
+  set_theme(dark_theme())
+
+  let w = 440
+  let scene = {
+    "type": "col", "pad": 40, "gap": 16, "color": color_token("bg"), "w": 540, "h": 460,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Callouts", "w": 400, "h": 40 },
+      callout("info", "Heads up", "A new Vela version is out.", w),
+      callout("success", "Saved", "Changes written to disk.", w),
+      callout("warning", "Low space", "Only 2% disk remaining.", w),
+      callout("error", "Build failed", "Type error on line 12.", w)
+    ]
+  }
+  scene
+}
