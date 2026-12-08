@@ -8,6 +8,54 @@
 
 use std::borrow::Cow;
 
+#[cfg(target_os = "android")]
+mod android;
+
+/// Clear color shared by the offscreen and on-surface render paths.
+pub(crate) const CLEAR: wgpu::Color = wgpu::Color {
+    r: 0.07,
+    g: 0.08,
+    b: 0.11,
+    a: 1.0,
+};
+
+/// Build the quad render pipeline for a target format — shared by the offscreen
+/// (`render_async`) and on-surface (Android) paths so the two can't drift.
+pub(crate) fn make_pipeline(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("quad"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("shader.wgsl"))),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("pipeline"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 /// Render a centered gradient quad offscreen; return `width*height*4` RGBA bytes.
 pub fn render_quad_rgba(width: u32, height: u32) -> Vec<u8> {
     pollster::block_on(render_async(width, height))
@@ -52,36 +100,7 @@ async fn render_async(width: u32, height: u32) -> Vec<u8> {
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("quad"),
-        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("shader.wgsl"))),
-    });
-
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("pipeline"),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers: &[],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    let pipeline = make_pipeline(&device, format);
 
     let bytes_per_row = width * 4;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -100,12 +119,7 @@ async fn render_async(width: u32, height: u32) -> Vec<u8> {
                 resolve_target: None,
                 depth_slice: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: 0.07,
-                        g: 0.08,
-                        b: 0.11,
-                        a: 1.0,
-                    }),
+                    load: wgpu::LoadOp::Clear(CLEAR),
                     store: wgpu::StoreOp::Store,
                 },
             })],

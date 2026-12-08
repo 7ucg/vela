@@ -15,7 +15,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         init { System.loadLibrary("wgpu_mobile") }
     }
 
-    // implemented in Rust (see jni.rs)
+    // implemented in Rust (see ../../src/android.rs)
     private external fun nativeSurfaceCreated(surface: Surface)
     private external fun nativeSurfaceDestroyed()
 

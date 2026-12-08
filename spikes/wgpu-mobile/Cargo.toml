@@ -11,3 +11,9 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 wgpu = "31"
 pollster = "1"
 png = "0.18"
+
+# Android-only: the JNI surface handoff in src/android.rs. Host/iOS builds skip these.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk = "0.9"
+raw-window-handle = "0.6"
