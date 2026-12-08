@@ -1,0 +1,40 @@
+// nav.vl — a navigation stack for Velora (Flutter's Navigator push/pop), pure
+// Vela. The stack is a list of route names in the host store; the top is the
+// active screen. The app maps names to scenes; this module owns the history.
+//
+// Immediate-mode flow: handle a click by calling navigate()/back() (clicks are
+// detected in ui_tick and acted on next frame, like every other widget event),
+// then build the scene for route().
+
+// The route stack (defaults to ["home"] until the app navigates).
+fn nav_stack() { recall("nav", ["home"]) }
+
+// The active route — the top of the stack.
+fn route() {
+  let s = nav_stack()
+  s[len(s) - 1]
+}
+
+// Push a new route (go deeper).
+fn navigate(name) {
+  let s = nav_stack()
+  push(s, name) // push mutates the stored list in place
+  remember("nav", s)
+}
+
+// Pop back to the previous route (never past the first).
+fn back() {
+  let s = nav_stack()
+  if len(s) > 1 {
+    remember("nav", slice(s, 0, len(s) - 1))
+  }
+}
+
+// Is there somewhere to go back to?
+fn can_back() { len(nav_stack()) > 1 }
+
+// How deep the stack is (1 = at the root).
+fn depth() { len(nav_stack()) }
+
+// Reset the stack to a single root route.
+fn nav_reset(name) { remember("nav", [name]) }

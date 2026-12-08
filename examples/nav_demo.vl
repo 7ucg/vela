@@ -1,0 +1,78 @@
+// A navigation demo: three screens with a back button and a top bar showing the
+// route. Built on nav.vl (the route stack) + widgets.vl + uitheme.vl.
+//   vela build --target web examples/nav_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use nav
+
+fn heading(t) {
+  { "type": "text", "color": color_token("text"), "content": t, "w": 600, "h": 44 }
+}
+
+fn screen_home() {
+  {
+    "type": "col", "gap": 20,
+    "children": [
+      heading("Home"),
+      button("to_about", "About →", 300, 72),
+      button("to_settings", "Settings →", 300, 72)
+    ]
+  }
+}
+
+fn screen_about() {
+  {
+    "type": "col", "gap": 20,
+    "children": [
+      heading("About"),
+      { "type": "text", "color": color_token("text"),
+        "content": "Velora — one language, one engine.", "w": 600, "h": 32 },
+      button("to_settings", "Settings →", 300, 72)
+    ]
+  }
+}
+
+fn screen_settings() {
+  {
+    "type": "col", "gap": 20,
+    "children": [
+      heading("Settings"),
+      checkbox("dark", "dark mode", 300, 72)
+    ]
+  }
+}
+
+fn main() {
+  // theme follows the settings checkbox (default dark)
+  set_theme(if recall("dark", true) { dark_theme() } else { light_theme() })
+
+  // act on last frame's click
+  let hit = recall("ui_click", "")
+  if hit == "to_about" { navigate("about") }
+  if hit == "to_settings" { navigate("settings") }
+  if hit == "back" { back() }
+  if hit == "dark" { remember("dark", !recall("dark", true)) }
+  remember("ui_click", "")
+
+  let r = route()
+  let body =
+    if r == "about" { screen_about() }
+    else { if r == "settings" { screen_settings() } else { screen_home() } }
+
+  // top bar: a back button (only when there's history) + the route name
+  let bar = []
+  if can_back() { push(bar, button("back", "← Back", 150, 56)) }
+  push(bar, { "type": "text", "color": color_token("text"),
+              "content": join(["/ ", r], ""), "w": 360, "h": 40 })
+
+  let scene = {
+    "type": "col", "pad": 32, "gap": 26, "color": color_token("bg"),
+    "children": [
+      { "type": "row", "gap": 18, "cross": "center", "children": bar },
+      body
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
