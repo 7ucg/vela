@@ -1,0 +1,41 @@
+// snackbar.vl — a bottom snackbar (Flutter's SnackBar), in pure Vela. A dark pill
+// that slides up from the bottom with a message and one action button, then can
+// be dismissed. Place snackbar() as the last child of a PAGE-LEVEL stack
+// (main:"end") so it floats over the content.
+//
+// Built on widgets.vl's hit-routing. Open state lives under "<id>.open"; the show
+// frame under "<id>.t0" drives the slide. The action button carries id
+// "<id>.act". Call per frame.
+
+use uitheme
+use widgets
+
+fn snack_okey(id) { join([id, ".open"], "") }
+fn snack_visible(id) { recall(snack_okey(id), false) }
+fn snack_show(id) { remember(snack_okey(id), true) remember(join([id, ".t0"], ""), frame()) }
+fn snack_hide(id) { remember(snack_okey(id), false) }
+
+// Dismiss when the action is clicked. Call per frame alongside snackbar().
+fn snack_route(id) {
+  if clicked(join([id, ".act"], "")) { snack_hide(id) }
+}
+
+// The snackbar `w` wide. Slides up over ~14 frames after snack_show(id).
+fn snackbar(id, msg, action, w) {
+  if snack_visible(id) {
+    let t0 = recall(join([id, ".t0"], ""), frame())
+    let p = clamp(to_float(frame() - t0) / 14.0, 0.0, 1.0)
+    let e = 1.0 - (1.0 - p) * (1.0 - p) // ease-out
+    let dy = to_int((1.0 - e) * 90.0)
+    { "type": "row", "w": w, "h": 56, "pad": 16, "gap": 12, "radius": 12, "cross": "center",
+      "offset": [0, dy], "color": hex_color(token("surface_hi")), "border": token("border"),
+      "children": [
+        { "type": "text", "color": color_token("text"), "content": msg, "w": w - 130, "h": 22 },
+        { "type": "row", "id": join([id, ".act"], ""), "h": 34, "pad": 10, "radius": 8, "cross": "center",
+          "color": if hovering(join([id, ".act"], "")) { color_token("surface") } else { hex_color(token("surface_hi")) },
+          "children": [ { "type": "text", "color": hex_color(token("accent")), "content": action, "w": 11 * len(action) + 6, "h": 20 } ] }
+      ] }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}
