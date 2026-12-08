@@ -1,0 +1,47 @@
+// rating.vl — a star rating bar (Flutter's RatingBar), in pure Vela. A row of N
+// stars; tapping star i sets the rating to i+1, and stars up to the stored value
+// are filled (★) while the rest are hollow (☆). Hovering previews the fill.
+//
+// Built on widgets.vl's hit-routing: star i carries id "<id>:<i>", the value is
+// stored under `id`. Wire taps in the program:
+//   let hit = recall("ui_click", "")
+//   ... if hit == star_cell(id, i) { remember(id, i + 1) }
+// Call per frame.
+
+use uitheme
+
+// The id of star `i` within bar `id`.
+fn star_cell(id, i) { join([id, ":", to_str(i)], "") }
+
+// The current rating (0..n) for bar `id`.
+fn rating_value(id) { recall(id, 0) }
+
+// A rating bar of `n` stars for `id`. Stars up to the stored value (or the one
+// under the cursor, whichever is larger) are filled.
+fn rating(id, n) {
+  let val = recall(id, 0)
+
+  // hover preview: how many stars to fill if the cursor is over one of them
+  let preview = val
+  let h = 0
+  while h < n {
+    if hovering(star_cell(id, h)) { preview = h + 1 }
+    h = h + 1
+  }
+
+  let stars = []
+  let i = 0
+  while i < n {
+    let filled = i < preview
+    let glyph = if filled { "★" } else { "☆" }
+    let tc = if filled { token("accent") } else { token("field_hi") }
+    push(stars, {
+      "type": "row", "id": star_cell(id, i), "w": 40, "h": 40,
+      "main": "center", "cross": "center",
+      "children": [ { "type": "text", "color": hex_color(tc), "content": glyph, "w": 26, "h": 28 } ]
+    })
+    i = i + 1
+  }
+
+  { "type": "row", "gap": 4, "children": stars }
+}

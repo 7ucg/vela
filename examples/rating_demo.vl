@@ -1,0 +1,35 @@
+// A star-rating demo: tap a star to set the rating; stars fill up to the value.
+// Built on rating.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/rating_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use rating
+
+fn main() {
+  set_theme(dark_theme())
+
+  let n = 5
+  // set the rating from whichever star was clicked last frame
+  let hit = recall("ui_click", "")
+  let i = 0
+  while i < n {
+    if hit == star_cell("stars", i) { remember("stars", i + 1) }
+    i = i + 1
+  }
+
+  let v = rating_value("stars")
+  let label = if v > 0 { join([to_str(v), " / 5"], "") } else { "tap to rate" }
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 24, "color": color_token("bg"), "w": 460, "h": 300,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Rate this", "w": 360, "h": 44 },
+      rating("stars", n),
+      { "type": "text", "color": color_token("text"), "content": label, "w": 360, "h": 28 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
