@@ -1,0 +1,43 @@
+// An expansion/accordion demo: collapsible sections whose `+`→`×` indicator
+// spins via the engine rotation transform. Built on expansion.vl + widgets.vl.
+//   vela build --target web examples/expansion_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use expansion
+
+fn main() {
+  set_theme(dark_theme())
+
+  let ids = ["sec.render", "sec.lang", "sec.about"]
+  let n = len(ids)
+
+  // toggle whichever header was clicked last frame
+  let hit = recall("ui_click", "")
+  let i = 0
+  while i < n {
+    let id = ids[i]
+    if hit == id { remember(id, !recall(id, false)) }
+    i = i + 1
+  }
+
+  let w = 460
+  let body1 = { "type": "text", "color": color_token("text"),
+    "content": "Scene map to DrawCmds, rasterized or GPU-painted.", "w": w - 32, "h": 44 }
+  let body2 = { "type": "text", "color": color_token("text"),
+    "content": "Immediate-mode, no semicolons, pure expressions.", "w": w - 32, "h": 44 }
+  let body3 = { "type": "text", "color": color_token("text"),
+    "content": "A small language and renderer, built in Rust.", "w": w - 32, "h": 44 }
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 16, "color": color_token("bg"), "w": 560, "h": 480,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Accordion", "w": 460, "h": 48 },
+      expansion(ids[0], "Rendering", body1, w),
+      expansion(ids[1], "Language", body2, w),
+      expansion(ids[2], "About", body3, w)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

@@ -1,0 +1,54 @@
+// expansion.vl — a collapsible section (Flutter's ExpansionTile), in pure Vela.
+// A header row you tap to open/close, with a `+`→`×` indicator that spins 45°
+// via the engine's rotation transform, and a body that only renders when open.
+//
+// Built on widgets.vl's hit-routing (header carries id `id`) and the "rotation"
+// style field (radians about the box centre). Toggle in the program with:
+//   if clicked(id) { remember(id, !recall(id, false)) }
+// Call per frame. Stack several (distinct ids) in a col for an accordion.
+
+use uitheme
+
+// The little indicator: two crossed accent bars forming a `+`, rotated 45° to an
+// `×` when open. Pure fills, so it rotates correctly on every backend.
+fn exp_mark(open) {
+  let a = token("accent")
+  let s = 18
+  let t = 3
+  let angle = if open { 0.785398 } else { 0.0 } // 45° when open
+  {
+    "type": "stack", "w": s, "h": s, "rotation": angle,
+    "main": "center", "cross": "center",
+    "children": [
+      { "type": "col", "w": s, "h": t, "radius": 2, "color": hex_color(a) },
+      { "type": "col", "w": t, "h": s, "radius": 2, "color": hex_color(a) }
+    ]
+  }
+}
+
+// A collapsible tile `w` wide: `title` header that toggles `recall(id,false)`,
+// `body` shown below only while open. `body` is any scene node.
+fn expansion(id, title, body, w) {
+  let open = recall(id, false)
+  let bg = if hovering(id) { token("field_hi") } else { token("field") }
+  let header = {
+    "type": "row", "id": id, "w": w, "h": 56, "pad": 16, "gap": 12,
+    "radius": 12, "cross": "center", "color": hex_color(bg),
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": title,
+        "w": w - 80, "h": 24 },
+      exp_mark(open)
+    ]
+  }
+  let kids = [header]
+  if open {
+    push(kids, {
+      "type": "col", "w": w, "pad": 16, "gap": 8,
+      "children": [body]
+    })
+  }
+  { "type": "col", "w": w, "gap": 4, "children": kids }
+}
+
+// Is tile `id` expanded?
+fn expanded(id) { recall(id, false) }
