@@ -403,13 +403,28 @@ impl WindowRenderer {
             .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .expect("no device");
+        Self::from_parts(surface, &adapter, device, queue, w, h)
+    }
 
+    /// Build a renderer from an already-created surface + device. This is the
+    /// shared tail of surface setup: pick a non-sRGB format (so u8 colors
+    /// display as-is, matching the offscreen readback), configure, and build
+    /// the pipeline. A platform whose surface needs the unsafe handoff — e.g.
+    /// Android's `ANativeWindow`, which must supply a display handle and
+    /// downlevel limits — creates the parts its own way, then calls this so it
+    /// reuses the exact same pipeline and `draw` as desktop (byte-identical).
+    pub fn from_parts(
+        surface: wgpu::Surface<'static>,
+        adapter: &wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        w: u32,
+        h: u32,
+    ) -> Self {
         let mut config = surface
-            .get_default_config(&adapter, w.max(1), h.max(1))
+            .get_default_config(adapter, w.max(1), h.max(1))
             .expect("surface unsupported by adapter");
-        // Prefer a non-sRGB format so the u8 colors display as-is, matching the
-        // offscreen readback; fall back to whatever the surface defaulted to.
-        let caps = surface.get_capabilities(&adapter);
+        let caps = surface.get_capabilities(adapter);
         if let Some(f) = caps.formats.iter().find(|f| f.remove_srgb_suffix() == **f) {
             config.format = *f;
         }

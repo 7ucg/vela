@@ -4,11 +4,12 @@
 //! `jni`/`ndk`/`raw-window-handle` deps and an `ANativeWindow`.
 //!
 //! The handoff: turn the Java `Surface` into an `ANativeWindow`, wrap it as a
-//! raw window handle, create a wgpu surface from it, then render one frame of
-//! the SAME quad as the offscreen path — reusing `crate::make_pipeline` and
-//! `crate::CLEAR`, so on-device and offscreen can't drift.
+//! raw window handle, create a wgpu surface from it (Vulkan + downlevel limits),
+//! then render a Vela `.vl` program on-device: parse + compile + run the
+//! bundled `scene.vl`, lay its scene out with the engine, and paint the draw
+//! commands with `velora_gpu`'s instanced-quad pipeline — the SAME renderer as
+//! desktop and web, so the phone can't drift from them.
 
-use crate::{make_pipeline, CLEAR};
 use jni::objects::JObject;
 use jni::sys::jobject;
 use jni::JNIEnv;
@@ -17,6 +18,29 @@ use raw_window_handle::{
     AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
 use std::ptr::NonNull;
+use velavm::Vm;
+use velora_engine::{layout, Color, DrawCmd};
+use velora_gpu::WindowRenderer;
+
+/// Background behind the scene (its own bg fill covers the scene area; this
+/// shows in the margins). Matches scene.vl's `#12121a`.
+const BG: Color = [18, 18, 26, 255];
+
+/// Parse, compile and run the bundled `scene.vl`, then lay its scene out into
+/// draw commands — the whole Vela front half, on the phone.
+fn scene_cmds() -> Vec<DrawCmd> {
+    let src = include_str!("../scene.vl");
+    let ast = vela_parser::parse(src).expect("parse scene.vl");
+    let prog =
+        vela_compiler::compile(&ast).unwrap_or_else(|e| panic!("compile scene.vl: {}", e.msg));
+    let mut vm = Vm::new(prog);
+    // register_pure = the host-independent stdlib (hex_color/layout/…); no fs/
+    // clock/http natives, which the phone shell doesn't need.
+    vela_std::register_pure(&mut vm);
+    let scene = vm.run().expect("run scene.vl");
+    let node = vela_std::scene_to_node(&scene).expect("scene.vl main() must return a scene");
+    layout(&node)
+}
 
 /// Route wgpu's `log` output and Rust panic messages to logcat (once). Without
 /// this, a panic's message goes to stderr (dropped on Android) — only the
@@ -89,45 +113,11 @@ async fn render_once(window: NativeWindow) {
         .await
         .expect("no device");
 
-    let config = surface
-        .get_default_config(&adapter, w, h)
-        .expect("surface unsupported by adapter");
-    surface.configure(&device, &config);
-
-    let pipeline = make_pipeline(&device, config.format);
-
-    let frame = match surface.get_current_texture() {
-        wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-        // transient (timeout / occluded / outdated / lost) — skip this frame
-        _ => return,
-    };
-    let view = frame
-        .texture
-        .create_view(&wgpu::TextureViewDescriptor::default());
-
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    {
-        let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("rp"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(CLEAR),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        rp.set_pipeline(&pipeline);
-        rp.draw(0..6, 0..1);
-    }
-    queue.submit(Some(encoder.finish()));
-    queue.present(frame);
+    // Hand the surface + downlevel device to velora-gpu, which picks the format,
+    // configures, and builds its instanced-quad pipeline — the same one desktop
+    // and web use. Then paint the .vl scene's draw commands.
+    let mut renderer = WindowRenderer::from_parts(surface, &adapter, device, queue, w, h);
+    renderer.draw(&scene_cmds(), BG);
 }
 
 /// `MainActivity.surfaceDestroyed`. The single-frame render owns nothing past

@@ -12,6 +12,17 @@ wgpu = "31"
 pollster = "1"
 png = "0.18"
 
+# The Vela stack, cross-compiled into the Android .so: parse+compile+run a
+# bundled .vl, lay its scene out, and render it with velora-gpu's exact
+# instanced-quad pipeline (byte-identical to desktop/web). All pure Rust +
+# serde_json — no host-only deps, so it links for aarch64-android.
+velora-engine = { path = "../../crates/velora-engine" }
+velora-gpu = { path = "../../crates/velora-gpu" }
+vela-parser = { path = "../../crates/vela-parser" }
+vela-compiler = { path = "../../crates/vela-compiler" }
+velavm = { path = "../../crates/velavm" }
+vela-std = { path = "../../crates/vela-std" }
+
 # Host-only (examples/benches/tests; NOT pulled into the android/wasm .so builds):
 # the desktop winit spike that renders the quad into a visible window.
 [dev-dependencies]

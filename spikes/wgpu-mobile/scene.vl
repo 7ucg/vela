@@ -1,0 +1,28 @@
+// The Vela program rendered on the phone. main() returns a scene; the Android
+// shell lays it out with the engine and paints it with velora-gpu's pipeline —
+// the SAME path as desktop and web. Sizes are in surface pixels (no DPI scale
+// yet), so they're large to fill the OnePlus 6 screen.
+
+fn card(title, body, c) {
+  {
+    "type": "col", "w": 920, "pad": 44, "gap": 28, "radius": 28,
+    "color": hex_color(c),
+    "children": [
+      { "type": "text", "content": title, "w": 832, "h": 72 },
+      { "type": "text", "content": body,  "w": 832, "h": 48 }
+    ]
+  }
+}
+
+fn main() {
+  {
+    "type": "col", "pad": 64, "gap": 48,
+    "color": hex_color("#12121a"),
+    "children": [
+      { "type": "text", "content": "Vela on Android", "w": 920, "h": 88 },
+      card("Velora", "Rendered from a .vl program", "#1c2a3a"),
+      card("velavm", "Live on the OnePlus 6 GPU", "#2a1c3a"),
+      { "type": "row", "w": 920, "h": 56, "radius": 16, "color": hex_color("#3c78c8"), "children": [] }
+    ]
+  }
+}
