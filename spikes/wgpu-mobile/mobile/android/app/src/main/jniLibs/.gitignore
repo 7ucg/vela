@@ -1,0 +1,3 @@
+# libwgpu_mobile.so is a cargo build artifact, copied in by the copyNativeLib
+# Gradle task. Keep it out of git; this .gitignore keeps the dir tracked.
+arm64-v8a/*.so

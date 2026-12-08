@@ -1,5 +1,6 @@
-// Reference — the Android shell. Owns a SurfaceView and hands its Surface to Rust.
-// Put the cross-compiled libwgpu_mobile.so in app/src/main/jniLibs/arm64-v8a/.
+// The Android shell: owns a SurfaceView and hands its Surface to Rust.
+// The native lib (libwgpu_mobile.so) is cross-compiled by cargo and copied into
+// jniLibs/arm64-v8a by the `copyNativeLib` Gradle task (see app/build.gradle).
 
 package dev.vela.spike
 
@@ -15,7 +16,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         init { System.loadLibrary("wgpu_mobile") }
     }
 
-    // implemented in Rust (see ../../src/android.rs)
+    // implemented in Rust — src/android.rs in the wgpu-mobile crate
     private external fun nativeSurfaceCreated(surface: Surface)
     private external fun nativeSurfaceDestroyed()
 
