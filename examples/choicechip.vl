@@ -1,0 +1,42 @@
+// choicechip.vl — single-select choice chips (Flutter's ChoiceChip), in pure
+// Vela. A row of pills where exactly one is selected at a time (unlike chips.vl,
+// which toggles each independently). The chosen pill fills with the accent.
+//
+// Built on widgets.vl's hit-routing. The selected index lives under "<id>.sel"
+// (-1 = none, or a default). Chip i carries id "<id>:c<i>". Drive with
+// choice_route(). Call per frame.
+
+use uitheme
+use widgets
+
+fn choice_id(id, i) { join([id, ":c", to_str(i)], "") }
+fn choice_sel(id) { recall(join([id, ".sel"], ""), 0) } // default: first chip
+
+// Per-frame routing: select a chip when clicked (clicking the selected one keeps it).
+fn choice_route(id, labels) {
+  let i = 0
+  while i < len(labels) {
+    if clicked(choice_id(id, i)) { remember(join([id, ".sel"], ""), i) }
+    i = i + 1
+  }
+}
+
+// The chip row. Selected pill = accent fill; others are field-coloured outlines.
+fn choice_chips(id, labels) {
+  let sel = choice_sel(id)
+  let pills = []
+  let i = 0
+  while i < len(labels) {
+    let on = i == sel
+    let bg = if on { token("accent") } else { if hovering(choice_id(id, i)) { token("field_hi") } else { token("field") } }
+    let fg = if on { "#ffffff" } else { token("text") }
+    let tw = 11 * len(labels[i]) + 8
+    push(pills, {
+      "type": "row", "id": choice_id(id, i), "h": 36, "pad": 14, "radius": 18, "cross": "center",
+      "color": hex_color(bg), "border": [1, 255, 255, 255, 25],
+      "children": [ { "type": "text", "color": hex_color(fg), "content": labels[i], "w": tw, "h": 20 } ]
+    })
+    i = i + 1
+  }
+  { "type": "row", "gap": 10, "cross": "center", "children": pills }
+}

@@ -1,0 +1,27 @@
+// A choice-chip demo: pick one size; the selection shows below. Exactly one chip
+// is active. Built on choicechip.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/choicechip_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use choicechip
+
+fn main() {
+  set_theme(dark_theme())
+
+  let labels = ["Small", "Medium", "Large", "XL"]
+  choice_route("size", labels)
+  let sel = choice_sel("size")
+
+  let scene = {
+    "type": "col", "pad": 48, "gap": 28, "color": color_token("bg"), "w": 480, "h": 260,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Size", "w": 400, "h": 44 },
+      choice_chips("size", labels),
+      { "type": "text", "color": hex_color(token("accent")),
+        "content": join(["chosen: ", labels[sel]], ""), "w": 400, "h": 26 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
