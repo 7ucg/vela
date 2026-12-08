@@ -1,0 +1,33 @@
+// gridview.vl — a fixed-column grid (Flutter's GridView.count), in pure Vela.
+//
+// Lays `items` (a list of scene nodes) into rows of `cols` columns, with `gap`
+// between cells and between rows. The last row is left-packed when the item
+// count isn't a multiple of `cols`. Pure list work — it chunks the items into
+// row nodes; the engine's row/col layout does the rest, so there is no engine
+// support and nothing to hit-test beyond whatever the items carry themselves.
+//
+// The items size themselves (pass equal w/h for a regular grid). Read nothing
+// back — a grid is presentational; put interactive widgets in as items and they
+// route clicks as usual.
+
+// Arrange `items` into a `cols`-wide grid with `gap` spacing.
+fn grid(items, cols, gap) {
+  let rows = []
+  let i = 0
+  while i < len(items) {
+    // take the next up-to-`cols` items for this row
+    let row = []
+    let j = 0
+    while j < cols && i + j < len(items) {
+      push(row, items[i + j])
+      j = j + 1
+    }
+    push(rows, { "type": "row", "gap": gap, "children": row })
+    i = i + cols
+  }
+  { "type": "col", "gap": gap, "children": rows }
+}
+
+// How many rows a grid of `n` items over `cols` columns will have (ceil(n/cols),
+// using int division: (n + cols - 1) / cols).
+fn grid_rows(n, cols) { (n + cols - 1) / cols }

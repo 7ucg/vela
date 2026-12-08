@@ -1,0 +1,55 @@
+// A GridView demo: a 3-column grid of tappable tiles (7 of them, so the last
+// row is ragged). Tapping a tile selects it. Built on gridview.vl + widgets.vl.
+//   vela build --target web examples/grid_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use gridview
+
+// one square tile carrying its number; the selected tile wears an accent border
+fn tile(i, sel) {
+  let id = join(["tile:", to_str(i)], "")
+  let on = i == sel
+  let acc = hex_color(token("accent"))
+  let bd = if on { [3, acc[0], acc[1], acc[2], 255] } else { token("border") }
+  let bg = if hovering(id) { token("surface_hi") } else { token("surface") }
+  {
+    "type": "col", "id": id, "w": 150, "h": 110, "radius": 14, "pad": 18,
+    "color": hex_color(bg), "border": bd, "main": "center", "cross": "center",
+    "children": [ { "type": "text", "color": color_token("text"), "content": join(["#", to_str(i)], ""), "w": 60, "h": 36 } ]
+  }
+}
+
+fn main() {
+  set_theme(dark_theme())
+
+  // act on last frame's tile click
+  let hit = recall("ui_click", "")
+  let n = 7
+  let i = 0
+  while i < n {
+    if hit == join(["tile:", to_str(i)], "") { remember("picked", i) }
+    i = i + 1
+  }
+  let sel = recall("picked", 0)
+
+  // build the tiles, then lay them out as a 3-wide grid
+  let tiles = []
+  let k = 0
+  while k < n {
+    push(tiles, tile(k, sel))
+    k = k + 1
+  }
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 24, "color": color_token("bg"), "w": 620, "h": 620,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora GridView", "w": 520, "h": 56 },
+      { "type": "text", "color": color_token("text"),
+        "content": join(["selected tile: #", to_str(sel)], ""), "w": 520, "h": 32 },
+      grid(tiles, 3, 16)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
