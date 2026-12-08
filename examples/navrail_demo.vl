@@ -1,0 +1,42 @@
+// A navigation-rail demo: a vertical rail switching the content area. Built on
+// navrail.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/navrail_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use navrail
+
+fn main() {
+  set_theme(dark_theme())
+
+  let glyphs = ["⌂", "✉", "★", "⚙"]
+  let labels = ["Home", "Inbox", "Stars", "Config"]
+  let n = len(labels)
+
+  let hit = recall("ui_click", "")
+  let i = 0
+  while i < n {
+    if hit == rail_cell("rail", i) { remember("rail", i) }
+    i = i + 1
+  }
+
+  let cur = rail_value("rail")
+  let h = 420
+
+  let scene = {
+    "type": "row", "color": color_token("bg"), "w": 560, "h": h,
+    "children": [
+      nav_rail("rail", glyphs, labels, 92, h),
+      {
+        "type": "col", "flex": 1, "h": h, "pad": 40, "gap": 12, "main": "center", "cross": "center",
+        "children": [
+          { "type": "text", "color": color_token("text"), "content": labels[cur], "w": 300, "h": 56 },
+          { "type": "text", "color": color_token("text"),
+            "content": join(["section ", to_str(cur + 1)], ""), "w": 300, "h": 28 }
+        ]
+      }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

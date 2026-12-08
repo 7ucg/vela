@@ -1,0 +1,41 @@
+// navrail.vl — a navigation rail (Flutter's NavigationRail), in pure Vela. A
+// vertical strip of destinations (glyph over label) pinned to the left of the
+// content; the selected one is accent-tinted. The vertical twin of bottomnav.vl.
+//
+// Built on widgets.vl's hit-routing: destination i carries id "<id>:<i>", the
+// selection is stored under `id`. Wire taps in the program:
+//   let hit = recall("ui_click", "")
+//   ... if hit == rail_cell(id, i) { remember(id, i) }
+// Call per frame; place it as the first child of a row, content filling the rest.
+
+use uitheme
+
+fn rail_cell(id, i) { join([id, ":", to_str(i)], "") }
+fn rail_value(id) { recall(id, 0) }
+
+// A vertical rail `rw` wide / `h` tall over parallel `glyphs` and `labels`.
+fn nav_rail(id, glyphs, labels, rw, h) {
+  let n = len(labels)
+  let sel = recall(id, 0)
+
+  let cells = []
+  let i = 0
+  while i < n {
+    let on = i == sel
+    let fg = if on { token("accent") }
+             else { if hovering(rail_cell(id, i)) { token("text") } else { token("field_hi") } }
+    let bg = if on { token("field_hi") } else { token("field") }
+    push(cells, {
+      "type": "col", "id": rail_cell(id, i), "w": rw, "h": 68, "gap": 4, "pad": 8,
+      "main": "center", "cross": "center", "color": hex_color(bg),
+      "children": [
+        { "type": "text", "color": hex_color(fg), "content": glyphs[i], "w": rw - 16, "h": 24 },
+        { "type": "text", "color": hex_color(fg), "content": labels[i], "w": rw - 10, "h": 14 }
+      ]
+    })
+    i = i + 1
+  }
+
+  { "type": "col", "w": rw, "h": h, "gap": 2, "color": hex_color(token("field")),
+    "border": [1, 255, 255, 255, 20], "children": cells }
+}
