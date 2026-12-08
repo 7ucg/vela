@@ -1,0 +1,40 @@
+// swatch.vl — a color swatch picker (Flutter's BlockPicker), in pure Vela. A
+// grid of color tiles; tapping one selects it, the selected tile ringed in white.
+//
+// Built on widgets.vl's hit-routing: tile i carries id "<id>:<i>", the selected
+// index is stored under `id`. Wire taps in the program:
+//   let hit = recall("ui_click", "")
+//   ... if hit == swatch_cell(id, i) { remember(id, i) }
+// Call per frame; read the chosen hex with swatch_value(id, colors).
+
+use uitheme
+
+fn swatch_cell(id, i) { join([id, ":", to_str(i)], "") }
+fn swatch_index(id) { recall(id, 0) }
+fn swatch_value(id, colors) { colors[recall(id, 0)] }
+
+// A color picker over hex `colors`, `cols` per row, each tile `cell` px.
+fn color_picker(id, colors, cols, cell) {
+  let n = len(colors)
+  let sel = recall(id, 0)
+
+  let rows = []
+  let row = []
+  let i = 0
+  while i < n {
+    let on = i == sel
+    let bd = if on { [3, 255, 255, 255, 255] } else { [1, 255, 255, 255, 40] }
+    push(row, {
+      "type": "col", "id": swatch_cell(id, i), "w": cell, "h": cell, "radius": 10,
+      "color": hex_color(colors[i]), "border": bd
+    })
+    if len(row) == cols {
+      push(rows, { "type": "row", "gap": 10, "children": row })
+      row = []
+    }
+    i = i + 1
+  }
+  if len(row) > 0 { push(rows, { "type": "row", "gap": 10, "children": row }) }
+
+  { "type": "col", "gap": 10, "children": rows }
+}

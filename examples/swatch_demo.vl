@@ -1,0 +1,45 @@
+// A color-picker demo: a swatch grid with a live preview of the chosen color.
+// Built on swatch.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/swatch_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use swatch
+
+fn main() {
+  set_theme(dark_theme())
+
+  let colors = [
+    "#ef4444", "#f59e0b", "#eab308", "#22c55e",
+    "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899"
+  ]
+  let n = len(colors)
+
+  let hit = recall("ui_click", "")
+  let i = 0
+  while i < n {
+    if hit == swatch_cell("pal", i) { remember("pal", i) }
+    i = i + 1
+  }
+
+  let chosen = swatch_value("pal", colors)
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 24, "color": color_token("bg"), "w": 420, "h": 400,
+    "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Pick a color", "w": 340, "h": 40 },
+      color_picker("pal", colors, 4, 64),
+      {
+        "type": "row", "gap": 14, "cross": "center", "main": "center",
+        "children": [
+          { "type": "col", "w": 48, "h": 48, "radius": 24, "color": hex_color(chosen),
+            "border": [1, 255, 255, 255, 60] },
+          { "type": "text", "color": color_token("text"), "content": chosen, "w": 120, "h": 28 }
+        ]
+      }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
