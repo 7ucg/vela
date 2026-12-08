@@ -81,6 +81,15 @@ fn button(id, label, w, h) {
 // Is `id` the focused widget? (Set by ui_tick when a widget is pressed.)
 fn focused(id) { recall("ui_focus", "") == id }
 
+// Center `child` inside a fixed w×h box (both axes). Flutter's Center: the
+// engine aligns the child to the middle via "main"/"cross": "center".
+fn center(child, w, h) {
+  {
+    "type": "col", "w": w, "h": h, "main": "center", "cross": "center",
+    "children": [ child ]
+  }
+}
+
 // A text field. Stores its value as a char LIST under `id` (strings have no
 // slice in Vela, lists do). When focused, it drains keys() each frame: typed
 // chars are appended (push mutates in place — do not reassign its result), and

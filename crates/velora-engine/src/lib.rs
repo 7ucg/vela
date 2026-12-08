@@ -12,6 +12,18 @@ pub enum Dir {
     Col,
 }
 
+/// How children are positioned within free space along an axis. `Start` is the
+/// default and reproduces the pack-from-the-top-left behavior. On the main axis
+/// it needs a pinned box size to have free space to distribute; on the cross
+/// axis it aligns each child within the box's cross extent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
 /// RGBA, 0–255.
 pub type Color = [u8; 4];
 
@@ -37,6 +49,13 @@ pub struct Style {
     /// ignores it, like `offset`). `1.0` = no scaling; values `<= 0.0` are
     /// treated as `1.0`. Rotation is the next transform.
     pub scale: f32,
+    /// Alignment of children along the stacking (main) axis within free space.
+    /// Only has an effect when the box is larger than its content on that axis
+    /// (a pinned `w` for a Row / `h` for a Col). Flutter's MainAxisAlignment.
+    pub main: Align,
+    /// Alignment of each child across the cross axis within the box's cross
+    /// extent (its measured or pinned cross size). Flutter's CrossAxisAlignment.
+    pub cross: Align,
 }
 
 impl Default for Style {
@@ -52,6 +71,8 @@ impl Default for Style {
             clip: false,
             offset: (0.0, 0.0),
             scale: 1.0,
+            main: Align::Start,
+            cross: Align::Start,
         }
     }
 }
@@ -257,16 +278,53 @@ fn place(node: &Node, x: f32, y: f32, out: &mut Vec<DrawCmd>) {
             if style.clip {
                 out.push(DrawCmd::PushClip { rect });
             }
-            // children start inside the padding and advance along the main axis
-            let mut cx = x + style.pad;
-            let mut cy = y + style.pad;
-            for child in children {
-                place(child, cx, cy, out);
-                let cs = measure(child);
-                match dir {
-                    Dir::Row => cx += cs.w + style.gap,
-                    Dir::Col => cy += cs.h + style.gap,
-                }
+            // Lay out children inside the padding box. `main` distributes any
+            // slack along the stacking axis; `cross` aligns each child across
+            // the other axis. With main=cross=Start this packs from the
+            // top-left corner exactly as before (lead=0, cross offset=0).
+            let inner_w = size.w - style.pad * 2.0;
+            let inner_h = size.h - style.pad * 2.0;
+            let child_sizes: Vec<Size> = children.iter().map(measure).collect();
+            let gaps = if children.is_empty() {
+                0.0
+            } else {
+                style.gap * (children.len() - 1) as f32
+            };
+            let content_main = match dir {
+                Dir::Row => child_sizes.iter().map(|s| s.w).sum::<f32>() + gaps,
+                Dir::Col => child_sizes.iter().map(|s| s.h).sum::<f32>() + gaps,
+            };
+            let avail_main = match dir {
+                Dir::Row => inner_w,
+                Dir::Col => inner_h,
+            };
+            let free = (avail_main - content_main).max(0.0);
+            let lead = match style.main {
+                Align::Start => 0.0,
+                Align::Center => free / 2.0,
+                Align::End => free,
+            };
+            let mut main_cursor = style.pad + lead;
+            for (child, cs) in children.iter().zip(&child_sizes) {
+                let (child_cross, avail_cross) = match dir {
+                    Dir::Row => (cs.h, inner_h),
+                    Dir::Col => (cs.w, inner_w),
+                };
+                let cross = style.pad
+                    + match style.cross {
+                        Align::Start => 0.0,
+                        Align::Center => (avail_cross - child_cross) / 2.0,
+                        Align::End => avail_cross - child_cross,
+                    };
+                let (px, py) = match dir {
+                    Dir::Row => (x + main_cursor, y + cross),
+                    Dir::Col => (x + cross, y + main_cursor),
+                };
+                place(child, px, py, out);
+                main_cursor += match dir {
+                    Dir::Row => cs.w,
+                    Dir::Col => cs.h,
+                } + style.gap;
             }
             if style.clip {
                 out.push(DrawCmd::PopClip);
@@ -1378,6 +1436,60 @@ mod tests {
                 content: "x".into()
             }
         );
+    }
+
+    fn child_xy(cmds: &[DrawCmd]) -> (f32, f32) {
+        match cmds.iter().find(|c| matches!(c, DrawCmd::Text { .. })) {
+            Some(DrawCmd::Text { x, y, .. }) => (*x, *y),
+            _ => panic!("no text command"),
+        }
+    }
+
+    #[test]
+    fn main_and_cross_alignment_place_the_child() {
+        // a 100x100 Col with one 20x10 child; check where the child lands for
+        // each alignment. Col: main axis = vertical, cross axis = horizontal.
+        let mk = |main, cross| {
+            Node::boxed(
+                Dir::Col,
+                Style {
+                    w: Some(100.0),
+                    h: Some(100.0),
+                    main,
+                    cross,
+                    ..Default::default()
+                },
+                vec![Node::text("x", 20.0, 10.0)],
+            )
+        };
+        // default start/start packs top-left — unchanged behavior
+        assert_eq!(
+            child_xy(&layout(&mk(Align::Start, Align::Start))),
+            (0.0, 0.0)
+        );
+        // main centers vertically (free 90 → lead 45); cross centers horiz (40)
+        assert_eq!(
+            child_xy(&layout(&mk(Align::Center, Align::Center))),
+            (40.0, 45.0)
+        );
+        // end pins to the far edge on each axis
+        assert_eq!(child_xy(&layout(&mk(Align::End, Align::End))), (80.0, 90.0));
+    }
+
+    #[test]
+    fn main_alignment_is_inert_without_free_space() {
+        // no pinned main size → box hugs content → nothing to distribute, so
+        // main alignment can't move the child off the top-left.
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                main: Align::Center,
+                cross: Align::Center,
+                ..Default::default()
+            },
+            vec![Node::text("x", 20.0, 10.0)],
+        );
+        assert_eq!(child_xy(&layout(&node)), (0.0, 0.0));
     }
 
     #[test]

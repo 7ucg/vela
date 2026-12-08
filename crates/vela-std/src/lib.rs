@@ -1164,6 +1164,9 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
                 Some(s) => as_f32(&s)?,
                 None => 1.0,
             };
+            // "main"/"cross": "start" | "center" | "end" alignment (default start)
+            let main = to_align(map_field(v, "main").as_ref(), "main")?;
+            let cross = to_align(map_field(v, "cross").as_ref(), "cross")?;
             // "w"/"h": pin a box size (otherwise measured from children)
             let w = map_field(v, "w").map(|x| as_f32(&x)).transpose()?;
             let h = map_field(v, "h").map(|x| as_f32(&x)).transpose()?;
@@ -1189,6 +1192,8 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
                     clip,
                     offset,
                     scale,
+                    main,
+                    cross,
                 },
                 children,
             ))
@@ -1254,6 +1259,23 @@ fn to_color(v: &Value) -> Result<[u8; 4], String> {
             Ok(c)
         }
         _ => Err("color must be a List [r, g, b, a]".into()),
+    }
+}
+
+/// Parse an alignment field: `"start"` | `"center"` | `"end"` (default start).
+fn to_align(v: Option<&Value>, field: &str) -> Result<velora_engine::Align, String> {
+    use velora_engine::Align;
+    match v {
+        None => Ok(Align::Start),
+        Some(Value::Str(s)) => match s.as_str() {
+            "start" => Ok(Align::Start),
+            "center" => Ok(Align::Center),
+            "end" => Ok(Align::End),
+            other => Err(format!(
+                "\"{field}\" must be start/center/end, got `{other}`"
+            )),
+        },
+        Some(_) => Err(format!("\"{field}\" must be a string")),
     }
 }
 

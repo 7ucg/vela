@@ -31,7 +31,14 @@ fn main() {
         ]
       },
       { "type": "text", "content": greeting, "w": 560, "h": 40 },
-      text_input("name", "click, then type…", 624, 84)
+      text_input("name", "click, then type…", 624, 84),
+      // a bordered box with its label centered on both axes (engine alignment)
+      {
+        "type": "col", "w": 624, "h": 120, "radius": 14,
+        "color": hex_color("#171a26"), "border": [2, 42, 47, 64, 255],
+        "main": "center", "cross": "center",
+        "children": [ { "type": "text", "content": "centered", "w": 180, "h": 36 } ]
+      }
     ]
   }
   ui_tick(scene)
