@@ -42,6 +42,7 @@ fn ui_tick(scene) {
   let click = ""
   if down && !was {
     remember("ui_pressed", hit)
+    remember("ui_focus", hit) // pressing a widget focuses it (keys go there)
   }
   if !down && was {
     if pressed != "" && hit == pressed {
@@ -74,6 +75,46 @@ fn button(id, label, w, h) {
     "type": "col", "id": id, "w": w, "h": h, "pad": 18, "radius": 14,
     "color": hex_color(c),
     "children": [ { "type": "text", "content": label, "w": w - 36, "h": h - 36 } ]
+  }
+}
+
+// Is `id` the focused widget? (Set by ui_tick when a widget is pressed.)
+fn focused(id) { recall("ui_focus", "") == id }
+
+// A text field. Stores its value as a char LIST under `id` (strings have no
+// slice in Vela, lists do). When focused, it drains keys() each frame: typed
+// chars are appended (push mutates in place — do not reassign its result), and
+// each backspace drops the last char (slice returns a NEW list — reassign it).
+// Reads the value back with join(recall(id, []), "").
+fn text_input(id, placeholder, w, h) {
+  let on = focused(id)
+  if on {
+    let chars = recall(id, [])
+    let k = keys()
+    let cs = k["chars"]
+    let i = 0
+    while i < len(cs) {
+      push(chars, cs[i]) // push mutates `chars` in place, returns Unit
+      i = i + 1
+    }
+    let b = k["back"]
+    let j = 0
+    while j < b {
+      if len(chars) > 0 { chars = slice(chars, 0, len(chars) - 1) }
+      j = j + 1
+    }
+    remember(id, chars)
+  }
+  let val = recall(id, [])
+  let text = if len(val) > 0 { join(val, "") } else { placeholder }
+  let shown = if on { join([text, "|"], "") } else { text }
+  let c = if on { "#20263c" } else { "#141722" }
+  // border: [width, r, g, b, a] — blue when focused, muted otherwise
+  let bd = if on { [2, 90, 124, 255, 255] } else { [2, 42, 47, 64, 255] }
+  {
+    "type": "col", "id": id, "w": w, "h": h, "pad": 16, "radius": 12,
+    "color": hex_color(c), "border": bd,
+    "children": [ { "type": "text", "content": shown, "w": w - 32, "h": h - 32 } ]
   }
 }
 

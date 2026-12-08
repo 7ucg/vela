@@ -15,19 +15,23 @@ fn main() {
 
   let count = recall("count", 0)
   let bg = if recall("dark", false) { "#060608" } else { "#12121a" }
+  let name = join(recall("name", []), "")
+  let greeting = if len(name) > 0 { join(["hi, ", name], "") } else { "type your name below" }
 
   let scene = {
-    "type": "col", "pad": 44, "gap": 32, "color": hex_color(bg),
+    "type": "col", "pad": 44, "gap": 28, "color": hex_color(bg),
     "children": [
       { "type": "text", "content": "Velora Widgets", "w": 560, "h": 64 },
-      { "type": "text", "content": join(["count: ", to_str(count)], ""), "w": 560, "h": 44 },
+      { "type": "text", "content": join(["count: ", to_str(count)], ""), "w": 560, "h": 40 },
       {
         "type": "row", "gap": 24,
         "children": [
           button("inc", "Add one", 280, 96),
           checkbox("dark", "dark mode", 320, 96)
         ]
-      }
+      },
+      { "type": "text", "content": greeting, "w": 560, "h": 40 },
+      text_input("name", "click, then type…", 624, 84)
     ]
   }
   ui_tick(scene)

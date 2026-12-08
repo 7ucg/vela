@@ -29,6 +29,9 @@ extern "C" {
     fn vela_host_mouse_x() -> i64;
     fn vela_host_mouse_y() -> i64;
     fn vela_host_mouse_down() -> i64;
+    /// Drain one queued key for `keys()`: a Unicode codepoint (> 0), or a
+    /// special key (-8 backspace, -13 enter), or 0 when the queue is empty.
+    fn vela_host_key_next() -> i64;
     /// Sink for a rendered scene: the draw commands as a JSON array. The JS
     /// loader paints them onto a canvas (vs `vela_host_print`, which is text).
     fn vela_host_render(ptr: *const u8, len: usize);
@@ -185,6 +188,33 @@ fn register_reactive(vm: &mut Vm) {
                 (Value::str("x"), Value::Int(unsafe { vela_host_mouse_x() })),
                 (Value::str("y"), Value::Int(unsafe { vela_host_mouse_y() })),
                 (Value::str("down"), Value::Bool(down)),
+            ]))
+        }),
+    );
+    vm.register(
+        "keys",
+        Box::new(|_: &[Value]| {
+            let mut chars = Vec::new();
+            let mut back = 0i64;
+            let mut enter = false;
+            loop {
+                let code = unsafe { vela_host_key_next() };
+                if code == 0 {
+                    break;
+                } else if code == -8 {
+                    back += 1;
+                } else if code == -13 {
+                    enter = true;
+                } else if code > 0 {
+                    if let Some(c) = char::from_u32(code as u32) {
+                        chars.push(Value::str(c.to_string()));
+                    }
+                }
+            }
+            Ok(Value::map(vec![
+                (Value::str("chars"), Value::list(chars)),
+                (Value::str("back"), Value::Int(back)),
+                (Value::str("enter"), Value::Bool(enter)),
             ]))
         }),
     );

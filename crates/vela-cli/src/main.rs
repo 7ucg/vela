@@ -472,7 +472,7 @@ fn build_web(args: &[String]) -> ExitCode {
     // Compile (resolving `use`) on the host, ship the bytecode. Allow the
     // reactive host natives (frame/mouse/recall/remember) — the web runtime
     // registers them, so a scene program can animate and react in the browser.
-    let program = match compile_file(path, &["frame", "mouse", "recall", "remember"]) {
+    let program = match compile_file(path, &["frame", "mouse", "recall", "remember", "keys"]) {
         Ok(p) => p,
         Err(code) => return code,
     };
@@ -710,6 +710,7 @@ export async function startVela({ wasmUrl, vlbUrl, canvas, onPrint = console.log
   let mem;
   let frame = 0;
   const mouse = { x: 0, y: 0, down: 0 };
+  const keyq = []; // queued key codes: codepoint, or -8 backspace / -13 enter
   let lastCmds = null; // the JSON from the most recent vela_host_render
 
   const imports = {
@@ -720,8 +721,17 @@ export async function startVela({ wasmUrl, vlbUrl, canvas, onPrint = console.log
       vela_host_mouse_x: () => BigInt(mouse.x),
       vela_host_mouse_y: () => BigInt(mouse.y),
       vela_host_mouse_down: () => BigInt(mouse.down),
+      vela_host_key_next: () => BigInt(keyq.length ? keyq.shift() : 0),
     },
   };
+
+  // Keyboard → the queue the keys() native drains. Printable chars go as their
+  // codepoint; Backspace/Enter as sentinels. Keydowns are captured on the window.
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Backspace") { keyq.push(-8); e.preventDefault(); }
+    else if (e.key === "Enter") { keyq.push(-13); }
+    else if (e.key.length === 1) { keyq.push(e.key.codePointAt(0)); }
+  });
   const { instance } = await WebAssembly.instantiate(await (await fetch(wasmUrl)).arrayBuffer(), imports);
   const { memory, vela_alloc, vela_free, vela_render_vlb } = instance.exports;
   mem = memory;
