@@ -1,0 +1,25 @@
+// A radio group demo: pick one plan. Built on radio.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/radio_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use radio
+
+fn main() {
+  set_theme(dark_theme())
+
+  let plans = ["Free", "Pro", "Team", "Enterprise"]
+  let chosen = radio_label("plan", plans)
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 24, "color": color_token("bg"), "w": 560, "h": 560,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Radio", "w": 460, "h": 56 },
+      { "type": "text", "color": color_token("text"),
+        "content": join(["plan: ", chosen], ""), "w": 460, "h": 32 },
+      radio_group("plan", plans, 420)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

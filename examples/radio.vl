@@ -1,0 +1,65 @@
+// radio.vl — a radio group (Flutter's Radio / RadioListTile), in pure Vela.
+//
+// Single choice from a vertical list of labelled rows, each with a ring that
+// fills when it is the selection. The group owns its choice in the host store
+// under `id` (an index into `options`) and handles the click itself, so a
+// program renders radio_group(id, options, w) and reads radio_value(id).
+//
+// Built on widgets.vl's hit-routing: each row carries id "<id>:<index>", and
+// ui_tick resolves a click to the deepest. Call radio_group() every frame.
+
+use uitheme
+
+// One radio row: a ring (filled with an accent dot when selected) and the label.
+// The whole row is the hit target; it tints on hover.
+fn radio_row(id, label, i, sel, w) {
+  let rid = join([id, ":", to_str(i)], "")
+  let on = i == sel
+  let ring = if on { token("accent") } else { token("line") }
+  // the selected ring holds a filled dot, centered; the others hold nothing
+  let dot = if on {
+    [ { "type": "col", "w": 12, "h": 12, "radius": 6, "color": color_token("accent") } ]
+  } else {
+    []
+  }
+  let acc = hex_color(ring)
+  let bg = if hovering(rid) { token("field_hi") } else { token("field") }
+  {
+    "type": "row", "id": rid, "w": w, "h": 56, "pad": 14, "gap": 16, "radius": 12,
+    "color": hex_color(bg), "cross": "center",
+    "children": [
+      {
+        "type": "col", "w": 24, "h": 24, "radius": 12,
+        "border": [2, acc[0], acc[1], acc[2], 255],
+        "main": "center", "cross": "center", "children": dot
+      },
+      { "type": "text", "color": color_token("text"), "content": label, "w": w - 70, "h": 24 }
+    ]
+  }
+}
+
+// A radio group `w` wide over `options` (a list of strings). Clicking a row
+// selects it. Read the choice with radio_value(id) / radio_label(id, options).
+fn radio_group(id, options, w) {
+  let hit = recall("ui_click", "")
+  let n = len(options)
+  let i = 0
+  while i < n {
+    if hit == join([id, ":", to_str(i)], "") { remember(id, i) }
+    i = i + 1
+  }
+  let sel = recall(id, 0)
+  let rows = []
+  let j = 0
+  while j < n {
+    push(rows, radio_row(id, options[j], j, sel, w))
+    j = j + 1
+  }
+  { "type": "col", "gap": 10, "children": rows }
+}
+
+// The chosen option index for `id` (0 until a choice is made).
+fn radio_value(id) { recall(id, 0) }
+
+// The chosen option's label.
+fn radio_label(id, options) { options[recall(id, 0)] }
