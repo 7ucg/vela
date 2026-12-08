@@ -20,6 +20,24 @@ fn card(title, body) {
   }
 }
 
+// triangle wave 0 -> 150 -> 0; frame() is supplied by the web loader (rAF),
+// mirroring the desktop host — so the slider animates in the browser too.
+fn tri(n) {
+  let p = n % 300
+  if p < 150 { p } else { 300 - p }
+}
+
+fn slider(dx) {
+  {
+    "type": "row", "w": 180, "h": 30, "radius": 8, "clip": true,
+    "color": hex_color("#20222e"),
+    "children": [
+      { "type": "row", "w": 30, "h": 30, "radius": 8, "offset": [dx, 0],
+        "color": hex_color("#3c78c8"), "children": [] }
+    ]
+  }
+}
+
 fn main() {
   let scene = {
     "type": "col",
@@ -28,7 +46,8 @@ fn main() {
     "color": hex_color("#12121a"),
     "children": [
       card("Velora", "Rendered from a .vl program"),
-      card("velavm", "Same scene, now in the browser")
+      card("velavm", "Same scene, now in the browser"),
+      slider(tri(frame()))
     ]
   }
   print(json_stringify(layout(scene)))

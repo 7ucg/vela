@@ -20,6 +20,10 @@ extern "C" {
     /// Host-provided sink for `print` output (e.g. `console.log`). Imported
     /// from the `env` module — the JS loader supplies it at instantiation.
     fn vela_host_print(ptr: *const u8, len: usize);
+    /// Host-provided frame counter for the reactive entry point. The JS loader
+    /// backs it with a value it bumps each `requestAnimationFrame` — the web
+    /// mirror of the desktop host's `frame()` native.
+    fn vela_host_frame() -> i64;
 }
 
 fn host_print(s: &str) {
@@ -81,14 +85,48 @@ pub unsafe extern "C" fn vela_run_vlb(ptr: *const u8, len: usize) -> i32 {
     }
 }
 
-/// Set up a VM with the browser stdlib (pure natives + the `print` host bridge)
-/// and run `prog`. Returns 0 on success, 3 on a runtime error.
-fn run_program(prog: vela_bytecode::Program) -> i32 {
+/// Reactive entry: run a program that may call `frame()`, backed by the
+/// `vela_host_frame` import. The JS loader bumps that counter each
+/// `requestAnimationFrame` and calls this again, so the scene animates — the
+/// web mirror of the desktop host's per-frame redraw.
+///
+/// shortcut: recompiles the source every frame (dead simple, stateless ABI).
+/// upgrade: a persistent VM handle (leak a `Box<Vm>`, return its ptr) so parse
+/// + compile happen once, when a real app's per-frame cost matters.
+///
+/// # Safety
+/// `ptr`/`len` must describe a valid, initialized UTF-8 buffer.
+#[no_mangle]
+pub unsafe extern "C" fn vela_run_reactive(ptr: *const u8, len: usize) -> i32 {
+    let src = match std::str::from_utf8(std::slice::from_raw_parts(ptr, len)) {
+        Ok(s) => s,
+        Err(_) => return 1,
+    };
+    let ast = match vela_parser::parse(src) {
+        Ok(a) => a,
+        Err(_) => return 1,
+    };
+    let prog = match vela_compiler::compile_with_natives(&ast, &["frame"]) {
+        Ok(p) => p,
+        Err(_) => return 2,
+    };
+    let mut vm = setup_vm(prog);
+    vm.register(
+        "frame",
+        Box::new(|_: &[Value]| Ok(Value::Int(unsafe { vela_host_frame() }))),
+    );
+    match vm.run() {
+        Ok(_) => 0,
+        Err(_) => 3,
+    }
+}
+
+/// A VM with the browser stdlib: the host-independent natives plus the `print`
+/// host bridge (the one capability `register_pure` leaves to each target).
+fn setup_vm(prog: vela_bytecode::Program) -> Vm {
     let mut vm = Vm::new(prog);
     // the host-independent stdlib (to_str/len/range/strings/lists/map/math/…)
     vela_std::register_pure(&mut vm);
-    // console bridge: print(...) joins its args and ships them to the host —
-    // the one capability register_pure leaves to each target.
     vm.register(
         "print",
         Box::new(|args: &[Value]| {
@@ -101,7 +139,13 @@ fn run_program(prog: vela_bytecode::Program) -> i32 {
             Ok(Value::Unit)
         }),
     );
-    match vm.run() {
+    vm
+}
+
+/// Set up a VM with the browser stdlib and run `prog`. Returns 0 on success,
+/// 3 on a runtime error.
+fn run_program(prog: vela_bytecode::Program) -> i32 {
+    match setup_vm(prog).run() {
         Ok(_) => 0,
         Err(_) => 3,
     }

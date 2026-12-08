@@ -8,7 +8,7 @@
   canvas { image-rendering: pixelated; box-shadow: 0 8px 40px #0008; border-radius: 6px; }
   #status { font: 12px ui-monospace, monospace; color: #7a7f95; }
 </style>
-<canvas id="c" width="272" height="198"></canvas>
+<canvas id="c" width="272" height="240"></canvas>
 <div id="status">loading…</div>
 <script type="module">
   // Load the Vela core (wasm), run ui.vl, catch its JSON draw-command dump via
@@ -77,28 +77,38 @@
   }
 
   let mem;
-  const out = [];
+  let frame = 0; // bumped each rAF; read by the wasm frame() native
+  let out = [];
   const { instance } = await WebAssembly.instantiateStreaming(fetch("./vela_wasm.wasm"), {
     env: {
       vela_host_print: (ptr, len) =>
         out.push(new TextDecoder().decode(new Uint8Array(mem.buffer, ptr, len))),
+      vela_host_frame: () => BigInt(frame),
     },
   });
-  const { memory, vela_alloc, vela_free, vela_run } = instance.exports;
+  const { memory, vela_alloc, vela_free, vela_run_reactive } = instance.exports;
   mem = memory;
 
-  const src = await (await fetch("./ui.vl")).text();
-  const enc = new TextEncoder().encode(src);
-  const ptr = vela_alloc(enc.length);
-  new Uint8Array(mem.buffer, ptr, enc.length).set(enc);
-  const code = vela_run(ptr, enc.length);
-  vela_free(ptr, enc.length);
+  const enc = new TextEncoder().encode(await (await fetch("./ui.vl")).text());
 
-  if (code !== 0) {
-    status.textContent = `vela-wasm error (exit ${code})`;
-  } else {
+  // One frame: hand the source to wasm, run it (it reads frame() and prints the
+  // layout JSON), paint the result. Then schedule the next — the reactive loop,
+  // same shape as the desktop host, driven by requestAnimationFrame.
+  function tick() {
+    out = [];
+    const ptr = vela_alloc(enc.length);
+    new Uint8Array(mem.buffer, ptr, enc.length).set(enc);
+    const code = vela_run_reactive(ptr, enc.length);
+    vela_free(ptr, enc.length);
+    if (code !== 0) {
+      status.textContent = `vela-wasm error (exit ${code})`;
+      return; // stop the loop on error
+    }
     const cmds = JSON.parse(out.join(""));
     paint(cmds);
-    status.textContent = `${cmds.length} draw commands · one .vl, rendered in the browser`;
+    status.textContent = `${cmds.length} draw commands · frame ${frame} · one .vl, live in the browser`;
+    frame++;
+    requestAnimationFrame(tick);
   }
+  requestAnimationFrame(tick);
 </script>
