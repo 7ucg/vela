@@ -1,0 +1,33 @@
+// spinner.vl — a circular loading spinner (Flutter's CircularProgressIndicator),
+// in pure Vela on top of the engine's rotation transform. A faint ring with a
+// bright accent dot that orbits it, spun by rotating the whole thing each frame.
+//
+// Uses the "rotation" style field (radians about the box centre, new engine
+// feature) driven by anim.vl's loop_t for a steady spin. For a horizontal
+// indeterminate bar instead, see loading.vl.
+
+use uitheme
+use anim
+
+// A spinner `size` px across, completing one turn every `period` frames (~60/s).
+fn spinner(size, period) {
+  let angle = loop_t(period) * 6.28318 // turns → radians
+  let a = hex_color(token("accent"))
+  let dot = size / 5
+  {
+    "type": "stack", "w": size, "h": size, "rotation": angle,
+    "main": "start", "cross": "center",
+    "children": [
+      // the faint track ring
+      {
+        "type": "col", "w": size, "h": size, "radius": size / 2,
+        "border": [4, a[0], a[1], a[2], 70]
+      },
+      // the orbiting accent dot, pinned to the top of the ring before rotation
+      {
+        "type": "col", "w": dot, "h": dot, "radius": dot / 2,
+        "color": color_token("accent")
+      }
+    ]
+  }
+}

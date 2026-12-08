@@ -77,22 +77,56 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
         h: h as f32,
     };
     let mut clips = vec![full];
+    // Transform stack mirroring the CPU rasterizer. shortcut: this instanced-quad
+    // backend has no per-instance rotation, so an active transform maps each quad
+    // to the axis-aligned bounding box of its rotated self — content under a
+    // rotation lands in the right region but is not truly rotated. upgrade: a
+    // 2×3 per-instance transform applied to the quad's vertices in the shader.
+    let mut tstack: Vec<[f32; 6]> = Vec::new();
+    let mut cur = [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0];
+    // map a quad to its transformed axis-aligned bounds (identity = unchanged)
+    let tf = |cur: &[f32; 6], x: f32, y: f32, qw: f32, qh: f32| -> (f32, f32, f32, f32) {
+        if *cur == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
+            return (x, y, qw, qh);
+        }
+        let ap = |px: f32, py: f32| {
+            (
+                cur[0] * px + cur[2] * py + cur[4],
+                cur[1] * px + cur[3] * py + cur[5],
+            )
+        };
+        let pts = [ap(x, y), ap(x + qw, y), ap(x, y + qh), ap(x + qw, y + qh)];
+        let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for (px, py) in pts {
+            x0 = x0.min(px);
+            y0 = y0.min(py);
+            x1 = x1.max(px);
+            y1 = y1.max(py);
+        }
+        (x0, y0, x1 - x0, y1 - y0)
+    };
     for cmd in cmds {
         let clip = *clips.last().unwrap();
         match cmd {
-            DrawCmd::Fill { rect, color } => v.push(Inst {
-                rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h, clip),
-                color: col(*color),
-            }),
+            DrawCmd::Fill { rect, color } => {
+                let (x, y, qw, qh) = tf(&cur, rect.x, rect.y, rect.w, rect.h);
+                v.push(Inst {
+                    rect: bounds(x, y, qw, qh, w, h, clip),
+                    color: col(*color),
+                })
+            }
             // shortcut: this instanced-quad backend paints sharp rectangles, so
             // rounded corners and borders are approximated as full/edge quads;
             // it is NOT byte-exact with the CPU rasterizer for these (the
             // matches_software parity test only uses plain Fill/Text/clip).
             // upgrade: an SDF fragment shader for true rounded corners + strokes.
-            DrawCmd::RoundedFill { rect, color, .. } => v.push(Inst {
-                rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h, clip),
-                color: col(*color),
-            }),
+            DrawCmd::RoundedFill { rect, color, .. } => {
+                let (x, y, qw, qh) = tf(&cur, rect.x, rect.y, rect.w, rect.h);
+                v.push(Inst {
+                    rect: bounds(x, y, qw, qh, w, h, clip),
+                    color: col(*color),
+                })
+            }
             DrawCmd::Border {
                 rect, color, width, ..
             } => {
@@ -105,8 +139,9 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
                     (rect.x, rect.y, bw, rect.h),
                     (rect.x + rect.w - bw, rect.y, bw, rect.h),
                 ] {
+                    let (x, y, qw, qh) = tf(&cur, ex, ey, ew, eh);
                     v.push(Inst {
-                        rect: bounds(ex, ey, ew, eh, w, h, clip),
+                        rect: bounds(x, y, qw, qh, w, h, clip),
                         color: c,
                     });
                 }
@@ -123,8 +158,9 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
                 // rasterizer fills, so text is byte-exact (see text_pixels).
                 let c = col(color.unwrap_or([200, 200, 210, 255]));
                 for p in text_pixels(content, *x, *y, *tw, *th) {
+                    let (qx, qy, qw, qh) = tf(&cur, p.x, p.y, p.w, p.h);
                     v.push(Inst {
-                        rect: bounds(p.x, p.y, p.w, p.h, w, h, clip),
+                        rect: bounds(qx, qy, qw, qh, w, h, clip),
                         color: c,
                     });
                 }
@@ -134,11 +170,30 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
             // and sample it in the fragment shader.
             DrawCmd::Image {
                 x, y, w: iw, h: ih, ..
-            } => v.push(Inst {
-                rect: bounds(*x, *y, *iw as f32, *ih as f32, w, h, clip),
-                color: col([180, 180, 190, 255]),
-            }),
+            } => {
+                let (qx, qy, qw, qh) = tf(&cur, *x, *y, *iw as f32, *ih as f32);
+                v.push(Inst {
+                    rect: bounds(qx, qy, qw, qh, w, h, clip),
+                    color: col([180, 180, 190, 255]),
+                })
+            }
             DrawCmd::PushClip { rect } => clips.push(intersect(clip, *rect)),
+            DrawCmd::PushTransform { m } => {
+                tstack.push(cur);
+                // compose: cur ∘ m (apply m first, then the existing transform)
+                let n = *m;
+                cur = [
+                    cur[0] * n[0] + cur[2] * n[1],
+                    cur[1] * n[0] + cur[3] * n[1],
+                    cur[0] * n[2] + cur[2] * n[3],
+                    cur[1] * n[2] + cur[3] * n[3],
+                    cur[0] * n[4] + cur[2] * n[5] + cur[4],
+                    cur[1] * n[4] + cur[3] * n[5] + cur[5],
+                ];
+            }
+            DrawCmd::PopTransform => {
+                cur = tstack.pop().unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+            }
             DrawCmd::PopClip => {
                 if clips.len() > 1 {
                     clips.pop();

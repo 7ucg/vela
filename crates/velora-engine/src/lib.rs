@@ -70,6 +70,11 @@ pub struct Style {
     /// `0` (default) means inflexible — it keeps its measured size. Flutter's
     /// Expanded/Flexible. Only meaningful for a child of a pinned-size box.
     pub flex: f32,
+    /// Rotation of this box and its subtree, in radians, about the box's own
+    /// centre. Applied after `offset`/`scale`, not affecting siblings' flow
+    /// (`measure` ignores it). `0.0` = none. Emitted as a Push/PopTransform pair
+    /// the backend maps draws through; hit-testing uses the unrotated bounds.
+    pub rotation: f32,
 }
 
 impl Default for Style {
@@ -88,6 +93,7 @@ impl Default for Style {
             main: Align::Start,
             cross: Align::Start,
             flex: 0.0,
+            rotation: 0.0,
         }
     }
 }
@@ -197,7 +203,62 @@ pub enum DrawCmd {
     },
     /// Pop the most recent clip rectangle.
     PopClip,
+    /// Push an affine transform (a 2×3 matrix `[a,b,c,d,e,f]`, screen→screen:
+    /// `x' = a·x + c·y + e`, `y' = b·x + d·y + f`) applied to every subsequent
+    /// draw until the matching `PopTransform`. Used for rotation about a pivot;
+    /// nested transforms compose. Draw coordinates stay absolute/axis-aligned —
+    /// the backend maps them through the active transform.
+    PushTransform {
+        m: [f32; 6],
+    },
+    /// Pop the most recent transform.
+    PopTransform,
 }
+
+/// Affine `[a,b,c,d,e,f]` for a rotation of `angle` radians about `(px, py)`:
+/// translate to the pivot, rotate, translate back.
+pub fn rot_about(angle: f32, px: f32, py: f32) -> [f32; 6] {
+    let (s, c) = angle.sin_cos();
+    // x' = px + (x-px)c - (y-py)s ; y' = py + (x-px)s + (y-py)c
+    [c, s, -s, c, px - px * c + py * s, py - px * s - py * c]
+}
+
+/// Compose two affines: `affine_mul(m, n)` applies `n` first, then `m`.
+fn affine_mul(m: [f32; 6], n: [f32; 6]) -> [f32; 6] {
+    [
+        m[0] * n[0] + m[2] * n[1],
+        m[1] * n[0] + m[3] * n[1],
+        m[0] * n[2] + m[2] * n[3],
+        m[1] * n[2] + m[3] * n[3],
+        m[0] * n[4] + m[2] * n[5] + m[4],
+        m[1] * n[4] + m[3] * n[5] + m[5],
+    ]
+}
+
+/// Apply an affine to a point.
+fn affine_apply(m: [f32; 6], x: f32, y: f32) -> (f32, f32) {
+    (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
+}
+
+/// Invert an affine (undefined if degenerate; returns identity then).
+fn affine_inv(m: [f32; 6]) -> [f32; 6] {
+    let det = m[0] * m[3] - m[1] * m[2];
+    if det.abs() < 1e-12 {
+        return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    }
+    let id = 1.0 / det;
+    let (a, b, c, d, e, f) = (m[0], m[1], m[2], m[3], m[4], m[5]);
+    [
+        d * id,
+        -b * id,
+        -c * id,
+        a * id,
+        (c * f - d * e) * id,
+        (b * e - a * f) * id,
+    ]
+}
+
+const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Size {
@@ -487,8 +548,18 @@ fn place(
             }
             // uniform scale about this box's origin, applied to everything this
             // subtree emitted (nested scales already applied → they compose).
-            if style.scale > 0.0 && style.scale != 1.0 {
-                scale_cmds(&mut out[start..], style.scale, x, y);
+            let s = if style.scale > 0.0 { style.scale } else { 1.0 };
+            if s != 1.0 {
+                scale_cmds(&mut out[start..], s, x, y);
+            }
+            // rotation about the (scaled) box centre: wrap the subtree's cmds in
+            // a Push/PopTransform pair so the backend rotates them. Outermost of
+            // the box's own transforms, so it composes with any ancestor's.
+            if style.rotation != 0.0 {
+                let (cx, cy) = (x + size.w * s / 2.0, y + size.h * s / 2.0);
+                let m = rot_about(style.rotation, cx, cy);
+                out.insert(start, DrawCmd::PushTransform { m });
+                out.push(DrawCmd::PopTransform);
             }
         }
     }
@@ -536,6 +607,21 @@ fn scale_cmds(cmds: &mut [DrawCmd], s: f32, ox: f32, oy: f32) {
             }
             DrawCmd::PushClip { rect } => *rect = sr(*rect),
             DrawCmd::PopClip => {}
+            // a nested transform must be re-expressed in the scaled frame:
+            // m' = S · m · S⁻¹, where S scales by `s` about the anchor.
+            DrawCmd::PushTransform { m } => {
+                let big = [s, 0.0, 0.0, s, ox * (1.0 - s), oy * (1.0 - s)];
+                let inv = [
+                    1.0 / s,
+                    0.0,
+                    0.0,
+                    1.0 / s,
+                    ox * (1.0 - 1.0 / s),
+                    oy * (1.0 - 1.0 / s),
+                ];
+                *m = affine_mul(affine_mul(big, *m), inv);
+            }
+            DrawCmd::PopTransform => {}
         }
     }
 }
@@ -775,23 +861,45 @@ pub fn rasterize(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Pixmap {
         h: h as f32,
     };
     let mut clips = vec![full];
+    // Transform stack; `cur` is the composed active transform (screen→screen).
+    // Identity is the fast, axis-aligned path; a rotation triggers the slow,
+    // per-pixel inverse-mapped path below.
+    let mut tstack: Vec<[f32; 6]> = Vec::new();
+    let mut cur = IDENTITY;
     for cmd in cmds {
         let clip = *clips.last().unwrap();
+        let rot = cur != IDENTITY;
         match cmd {
             DrawCmd::Fill { rect, color } => {
-                fill_rect(&mut pm, rect.x, rect.y, rect.w, rect.h, *color, clip)
+                if rot {
+                    draw_rect_tf(&mut pm, *rect, 0.0, *color, 0.0, cur, clip)
+                } else {
+                    fill_rect(&mut pm, rect.x, rect.y, rect.w, rect.h, *color, clip)
+                }
             }
             DrawCmd::RoundedFill {
                 rect,
                 color,
                 radius,
-            } => fill_round_rect(&mut pm, *rect, *radius, *color, clip),
+            } => {
+                if rot {
+                    draw_rect_tf(&mut pm, *rect, *radius, *color, 0.0, cur, clip)
+                } else {
+                    fill_round_rect(&mut pm, *rect, *radius, *color, clip)
+                }
+            }
             DrawCmd::Border {
                 rect,
                 color,
                 width,
                 radius,
-            } => stroke_round_rect(&mut pm, *rect, *radius, *width, *color, clip),
+            } => {
+                if rot {
+                    draw_rect_tf(&mut pm, *rect, *radius, *color, *width, cur, clip)
+                } else {
+                    stroke_round_rect(&mut pm, *rect, *radius, *width, *color, clip)
+                }
+            }
             DrawCmd::Text {
                 x,
                 y,
@@ -801,7 +909,14 @@ pub fn rasterize(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Pixmap {
                 color,
             } => {
                 let c = color.unwrap_or([200, 200, 210, 255]);
-                for p in text_pixels(content, *x, *y, *tw, *th) {
+                // shortcut: glyphs aren't rotated — under a transform they are
+                // placed at the mapped origin but drawn axis-aligned.
+                let (ox, oy) = if rot {
+                    affine_apply(cur, *x, *y)
+                } else {
+                    (*x, *y)
+                };
+                for p in text_pixels(content, ox, oy, *tw, *th) {
                     fill_rect(&mut pm, p.x, p.y, p.w, p.h, c, clip);
                 }
             }
@@ -811,16 +926,89 @@ pub fn rasterize(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Pixmap {
                 w: iw,
                 h: ih,
                 rgba,
-            } => blit(&mut pm, *x, *y, *iw, *ih, rgba, clip),
+            } => {
+                // shortcut: images aren't rotated either (blit stays 1:1)
+                let (ox, oy) = if rot {
+                    affine_apply(cur, *x, *y)
+                } else {
+                    (*x, *y)
+                };
+                blit(&mut pm, ox, oy, *iw, *ih, rgba, clip)
+            }
             DrawCmd::PushClip { rect } => clips.push(intersect(clip, *rect)),
             DrawCmd::PopClip => {
                 if clips.len() > 1 {
                     clips.pop();
                 }
             }
+            DrawCmd::PushTransform { m } => {
+                tstack.push(cur);
+                cur = affine_mul(cur, *m);
+            }
+            DrawCmd::PopTransform => {
+                cur = tstack.pop().unwrap_or(IDENTITY);
+            }
         }
     }
     pm
+}
+
+/// Fill or stroke a rect under an active transform `cur`, by inverse-mapping
+/// each candidate pixel back into the rect's local space. `width == 0` fills;
+/// `width > 0` strokes a border ring of that width. `radius` rounds the corners.
+/// The `clip` is applied in screen space (axis-aligned).
+fn draw_rect_tf(
+    pm: &mut Pixmap,
+    rect: Rect,
+    radius: f32,
+    color: Color,
+    width: f32,
+    cur: [f32; 6],
+    clip: Rect,
+) {
+    // screen-space bounding box of the four transformed corners
+    let corners = [
+        (rect.x, rect.y),
+        (rect.x + rect.w, rect.y),
+        (rect.x, rect.y + rect.h),
+        (rect.x + rect.w, rect.y + rect.h),
+    ];
+    let (mut minx, mut miny, mut maxx, mut maxy) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (lx, ly) in corners {
+        let (sx, sy) = affine_apply(cur, lx, ly);
+        minx = minx.min(sx);
+        miny = miny.min(sy);
+        maxx = maxx.max(sx);
+        maxy = maxy.max(sy);
+    }
+    let x0 = minx.max(0.0).max(clip.x).floor().max(0.0) as u32;
+    let y0 = miny.max(0.0).max(clip.y).floor().max(0.0) as u32;
+    let x1 = ((maxx.min(clip.x + clip.w).min(pm.w as f32)).ceil().max(0.0) as u32).min(pm.w);
+    let y1 = ((maxy.min(clip.y + clip.h).min(pm.h as f32)).ceil().max(0.0) as u32).min(pm.h);
+    let inv = affine_inv(cur);
+    // inner rect for a border ring (empty for a fill)
+    let iw = (rect.w - 2.0 * width).max(0.0);
+    let ih = (rect.h - 2.0 * width).max(0.0);
+    let ir = (radius - width).max(0.0);
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
+            if cx < clip.x || cy < clip.y || cx >= clip.x + clip.w || cy >= clip.y + clip.h {
+                continue;
+            }
+            let (lx, ly) = affine_apply(inv, cx, cy);
+            let inside = if width <= 0.0 {
+                in_round_rect(lx, ly, rect.x, rect.y, rect.w, rect.h, radius)
+            } else {
+                in_round_rect(lx, ly, rect.x, rect.y, rect.w, rect.h, radius)
+                    && !in_round_rect(lx, ly, rect.x + width, rect.y + width, iw, ih, ir)
+            };
+            if inside {
+                let i = ((py * pm.w + px) * 4) as usize;
+                pm.rgba[i..i + 4].copy_from_slice(&color);
+            }
+        }
+    }
 }
 
 /// Intersection of two rects (empty — zero size — if they don't overlap).
@@ -1352,6 +1540,63 @@ mod tests {
         assert_eq!(pm.pixel(3, 3), [255, 0, 0, 255]); // inside the rect
         assert_eq!(pm.pixel(0, 0), [0, 0, 0, 255]); // background
         assert_eq!(pm.pixel(5, 5), [0, 0, 0, 255]); // x1/y1 are exclusive
+    }
+
+    #[test]
+    fn rotation_turns_a_wide_rect_upright() {
+        // a 40x20 rect centred at (50,50) covers x[30,70] y[40,60] unrotated.
+        // rotated 90° about its centre it becomes 20 wide x 40 tall: x[40,60]
+        // y[30,70]. So a point above the centre (only inside once rotated) fills,
+        // and a point to the left (inside only UNrotated) does not — proving the
+        // rasterizer actually rotated rather than drawing the axis-aligned rect.
+        let red = [200, 10, 10, 255];
+        let cmds = vec![
+            DrawCmd::PushTransform {
+                m: rot_about(std::f32::consts::FRAC_PI_2, 50.0, 50.0),
+            },
+            DrawCmd::Fill {
+                rect: rect(30.0, 40.0, 40.0, 20.0),
+                color: red,
+            },
+            DrawCmd::PopTransform,
+        ];
+        let pm = rasterize(&cmds, 100, 100, [0, 0, 0, 0]);
+        assert_eq!(pm.pixel(50, 35), red, "top: inside only after rotation");
+        assert_eq!(pm.pixel(50, 65), red, "bottom: inside only after rotation");
+        assert_eq!(
+            pm.pixel(33, 50),
+            [0, 0, 0, 0],
+            "left: inside only unrotated"
+        );
+        assert_eq!(
+            pm.pixel(67, 50),
+            [0, 0, 0, 0],
+            "right: inside only unrotated"
+        );
+        assert_eq!(pm.pixel(50, 50), red, "centre is always covered");
+    }
+
+    #[test]
+    fn transform_stack_pops_back_to_identity() {
+        // after a Push/Pop pair, drawing resumes axis-aligned (no leftover rot).
+        let blue = [10, 10, 200, 255];
+        let cmds = vec![
+            DrawCmd::PushTransform {
+                m: rot_about(std::f32::consts::FRAC_PI_2, 50.0, 50.0),
+            },
+            DrawCmd::PopTransform,
+            DrawCmd::Fill {
+                rect: rect(30.0, 40.0, 40.0, 20.0),
+                color: blue,
+            },
+        ];
+        let pm = rasterize(&cmds, 100, 100, [0, 0, 0, 0]);
+        assert_eq!(
+            pm.pixel(33, 50),
+            blue,
+            "left is covered again (axis-aligned)"
+        );
+        assert_eq!(pm.pixel(50, 35), [0, 0, 0, 0], "top is empty again");
     }
 
     #[test]

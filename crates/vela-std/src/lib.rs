@@ -1180,6 +1180,11 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
                 .map(|x| as_f32(&x))
                 .transpose()?
                 .unwrap_or(0.0);
+            // "rotation": radians about the box centre (default 0)
+            let rotation = map_field(v, "rotation")
+                .map(|x| as_f32(&x))
+                .transpose()?
+                .unwrap_or(0.0);
             // "w"/"h": pin a box size (otherwise measured from children)
             let w = map_field(v, "w").map(|x| as_f32(&x)).transpose()?;
             let h = map_field(v, "h").map(|x| as_f32(&x)).transpose()?;
@@ -1208,6 +1213,7 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
                     main,
                     cross,
                     flex,
+                    rotation,
                 },
                 children,
             ))
@@ -1385,6 +1391,14 @@ fn cmd_to_value(c: &velora_engine::DrawCmd) -> Value {
             ),
         ]),
         DrawCmd::PopClip => Value::map(vec![(Value::str("cmd"), Value::str("pop_clip"))]),
+        DrawCmd::PushTransform { m } => Value::map(vec![
+            (Value::str("cmd"), Value::str("push_transform")),
+            (
+                Value::str("m"),
+                Value::list(m.iter().map(|v| Value::Float(*v as f64)).collect()),
+            ),
+        ]),
+        DrawCmd::PopTransform => Value::map(vec![(Value::str("cmd"), Value::str("pop_transform"))]),
     }
 }
 

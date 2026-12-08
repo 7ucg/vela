@@ -1,0 +1,20 @@
+// A spinner demo: a circular loading indicator spinning via the engine's new
+// rotation transform. Built on spinner.vl + uitheme.vl.
+//   vela build --target web examples/spinner_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use spinner
+
+fn main() {
+  set_theme(dark_theme())
+
+  let scene = {
+    "type": "col", "pad": 60, "gap": 36, "color": color_token("bg"), "w": 480, "h": 420,
+    "main": "center", "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Loading…", "w": 200, "h": 40 },
+      spinner(96, 72)
+    ]
+  }
+  scene
+}

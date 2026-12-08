@@ -701,6 +701,13 @@ function painter(ctx) {
         case "pop_clip":
           ctx.restore();
           break;
+        case "push_transform":
+          ctx.save();
+          ctx.transform(c.m[0], c.m[1], c.m[2], c.m[3], c.m[4], c.m[5]);
+          break;
+        case "pop_transform":
+          ctx.restore();
+          break;
       }
     }
   };
