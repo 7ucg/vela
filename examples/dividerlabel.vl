@@ -1,0 +1,21 @@
+// dividerlabel.vl — a labelled divider (Flutter's Divider with a centered
+// label, e.g. an "OR" separator), in pure Vela. A thin rule with centered text,
+// the rule filling the space on each side.
+//
+// Pure layout, no interaction. Place between sections in a column.
+
+use uitheme
+
+fn dl_rule() { { "type": "col", "flex": 1, "h": 2, "radius": 1, "color": hex_color(token("field_hi")) } }
+
+// A divider `w` wide with `text` centered on it.
+fn divider_label(text, w) {
+  {
+    "type": "row", "w": w, "h": 24, "gap": 14, "cross": "center",
+    "children": [
+      dl_rule(),
+      { "type": "text", "color": hex_color(token("field_hi")), "content": text, "w": 12 * len(text) + 10, "h": 20 },
+      dl_rule()
+    ]
+  }
+}

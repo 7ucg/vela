@@ -1,0 +1,26 @@
+// A labelled-divider demo: sign-in style "OR" separators between buttons. Built
+// on dividerlabel.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/dividerlabel_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use dividerlabel
+
+fn main() {
+  set_theme(dark_theme())
+
+  let w = 360
+  let scene = {
+    "type": "col", "pad": 44, "gap": 18, "color": color_token("bg"), "w": 460, "h": 360,
+    "cross": "center",
+    "children": [
+      button("email", "Continue with email", w, 50),
+      divider_label("OR", w),
+      button("guest", "Continue as guest", w, 50),
+      divider_label("MORE OPTIONS", w),
+      button("sso", "Single sign-on", w, 50)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
