@@ -1,0 +1,62 @@
+// anim.vl — frame-driven animation helpers for Velora, in pure Vela.
+//
+// The host runs main() every frame and supplies frame() (a monotonic counter)
+// plus recall/remember (the cross-frame store). That's all an immediate-mode
+// animation needs: a start frame remembered in the store, and progress measured
+// against the live frame count. No engine support — these are plain functions.
+//
+// Values are floats; scene fields (w/h/pad/gap/color) accept them. Durations are
+// in frames (~60/s on the web and desktop hosts).
+
+// Linear interpolation a→b at t (t is clamped to 0..1).
+fn lerp(a, b, t) {
+  let u = clamp(t, 0.0, 1.0)
+  to_float(a) + (to_float(b) - to_float(a)) * u
+}
+
+// Easing curves: each maps t in 0..1 to an eased 0..1.
+fn linear(t) { clamp(t, 0.0, 1.0) }
+fn ease_in(t) {               // accelerate
+  let u = clamp(t, 0.0, 1.0)
+  u * u
+}
+fn ease_out(t) {              // decelerate
+  let u = clamp(t, 0.0, 1.0)
+  1.0 - (1.0 - u) * (1.0 - u)
+}
+fn ease_in_out(t) {           // smoothstep
+  let u = clamp(t, 0.0, 1.0)
+  u * u * (3.0 - 2.0 * u)
+}
+
+// One-shot progress 0..1 for `key`, advancing over `dur` frames from the first
+// frame this animation is seen (its start frame is remembered). Reaches 1 and
+// stays. Call reset(key) to play it again.
+fn anim(key, dur) {
+  let sk = join([key, ".s"], "")
+  let start = recall(sk, frame())
+  remember(sk, start)
+  let t = to_float(frame() - start) / to_float(dur)
+  clamp(t, 0.0, 1.0)
+}
+
+// Restart a one-shot anim: its next anim(key, _) begins from the current frame.
+fn reset(key) { remember(join([key, ".s"], ""), frame()) }
+
+// A sawtooth 0..1 that repeats every `dur` frames (continuous loop). Uses int
+// division (no modulo operator): m = f - (f / dur) * dur is f within its cycle.
+fn loop_t(dur) {
+  let f = frame()
+  let m = f - (f / dur) * dur
+  to_float(m) / to_float(dur)
+}
+
+// A triangle 0→1→0 over `dur` frames (ping-pong), for things that breathe.
+fn ping(dur) {
+  let t = loop_t(dur)
+  if t < 0.5 { t * 2.0 } else { (1.0 - t) * 2.0 }
+}
+
+// Convenience: animate a value from→to over dur frames with an eased one-shot.
+// `curve` is one of the easing functions above, passed by applying it here.
+fn tween_in(key, from, to, dur) { lerp(from, to, ease_out(anim(key, dur))) }

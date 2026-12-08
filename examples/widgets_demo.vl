@@ -4,6 +4,7 @@
 //   vela build --target web examples/widgets_demo.vl -o dist && (cd dist && python3 -m http.server)
 
 use widgets
+use anim
 
 fn main() {
   // Apply last frame's click (events are detected in ui_tick, acted on next
@@ -48,6 +49,11 @@ fn main() {
           { "type": "col", "flex": 2, "radius": 8, "color": hex_color("#5a7cff") },
           { "type": "col", "flex": 1, "radius": 8, "color": hex_color("#3a4a78") }
         ]
+      },
+      // a breathing bar: width pulses 140↔600 each 90-frame cycle, eased
+      {
+        "type": "col", "w": lerp(140, 600, ease_in_out(ping(90))), "h": 18,
+        "radius": 9, "color": hex_color("#7cf0a0")
       }
     ]
   }
