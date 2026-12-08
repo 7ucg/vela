@@ -1,0 +1,28 @@
+// A heatmap demo: five weeks of activity, brighter cells = busier days. Built on
+// heatmap.vl + uitheme.vl.
+//   vela build --target web examples/heatmap_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use heatmap
+
+fn main() {
+  set_theme(dark_theme())
+
+  // 5 rows × 7 days of activity counts
+  let values = [
+    0, 2, 1, 4, 3, 0, 1,
+    3, 5, 2, 1, 6, 4, 0,
+    1, 0, 8, 3, 2, 5, 2,
+    4, 3, 1, 0, 7, 2, 3,
+    2, 6, 4, 5, 1, 0, 9
+  ]
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 22, "color": color_token("bg"), "w": 360, "h": 300,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Activity", "w": 300, "h": 40 },
+      heatmap(values, 7, 30)
+    ]
+  }
+  scene
+}

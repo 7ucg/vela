@@ -1,0 +1,44 @@
+// heatmap.vl — a contribution-style heatmap grid (à la GitHub), in pure Vela.
+// Each cell is tinted from an empty colour up to the accent by its value's share
+// of the maximum. Pure render — no state. Values are laid out row-major.
+
+use uitheme
+
+fn hm_max(values) {
+  let m = 1
+  let i = 0
+  while i < len(values) { if values[i] > m { m = values[i] } i = i + 1 }
+  m
+}
+
+// Lerp each RGB channel of `lo`‥`hi` (both [r,g,b,a]) by t (0‥1).
+fn hm_mix(lo, hi, t) {
+  [ lo[0] + to_int(to_float(hi[0] - lo[0]) * t),
+    lo[1] + to_int(to_float(hi[1] - lo[1]) * t),
+    lo[2] + to_int(to_float(hi[2] - lo[2]) * t),
+    255 ]
+}
+
+// A grid of `cols` columns from row-major `values`; each cell `cell` px square.
+fn heatmap(values, cols, cell) {
+  let m = hm_max(values)
+  let lo = hex_color(token("surface_lo"))
+  let hi = hex_color(token("accent"))
+  let rows = []
+  let r = 0
+  while r * cols < len(values) {
+    let line = []
+    let c = 0
+    while c < cols {
+      let idx = r * cols + c
+      if idx < len(values) {
+        let t = to_float(values[idx]) / to_float(m)
+        push(line, { "type": "row", "w": cell, "h": cell, "radius": 4, "color": hm_mix(lo, hi, t) })
+      }
+      c = c + 1
+    }
+    push(rows, { "type": "row", "gap": 5, "children": line })
+    r = r + 1
+  }
+  { "type": "col", "gap": 5, "children": rows }
+}
