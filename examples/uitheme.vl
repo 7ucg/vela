@@ -1,0 +1,43 @@
+// uitheme.vl — centralized design tokens for the widgets.vl toolkit (Flutter's
+// ThemeData), in pure Vela. One map of named colors/metrics; widgets read tokens
+// from the active theme instead of hardcoding hex, so the whole UI restyles from
+// one place. The active theme lives in the host store (set once, read each frame).
+//
+// (Sibling examples theme.vl / themed.vl show the thread-the-map style; this one
+// keeps the active theme in recall/remember so widgets need no theme argument.)
+//
+// Tokens: bg (page), surface / surface_hi / surface_lo (a control at rest /
+// hover / press), field / field_hi (an input at rest / focused), accent
+// (primary), border (an [w,r,g,b,a] outline list), radius (corner px), pad
+// (control padding px). Text color isn't a token yet — the engine's Text command
+// carries no color (a later engine unit).
+
+fn dark_theme() {
+  {
+    "bg": "#12121a", "surface": "#2c3a60", "surface_hi": "#3a4a78",
+    "surface_lo": "#1b2440", "field": "#141722", "field_hi": "#20263c",
+    "accent": "#5a7cff", "border": [2, 42, 47, 64, 255],
+    "radius": 14, "pad": 18
+  }
+}
+
+fn light_theme() {
+  {
+    "bg": "#eef1f8", "surface": "#d4dcf0", "surface_hi": "#c2cdeb",
+    "surface_lo": "#aeb9dc", "field": "#ffffff", "field_hi": "#eaf0ff",
+    "accent": "#3a5cff", "border": [2, 160, 168, 190, 255],
+    "radius": 14, "pad": 18
+  }
+}
+
+// The active theme map (defaults to dark until set_theme picks one).
+fn active_theme() { recall("theme", dark_theme()) }
+
+// Install `t` as the active theme for subsequent frames.
+fn set_theme(t) { remember("theme", t) }
+
+// One token from the active theme.
+fn token(name) { active_theme()[name] }
+
+// A themed color token as an engine rgba list (hex_color of the stored string).
+fn color_token(name) { hex_color(active_theme()[name]) }

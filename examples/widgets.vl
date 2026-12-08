@@ -9,6 +9,11 @@
 // Per frame, a program:  build the scene, then call ui_tick(scene), then read
 // clicked(id) / checkbox state. Styling (hover/press) reflects the previous
 // frame — one frame of lag, imperceptible at 60fps.
+//
+// Colors come from theme.vl (the active ThemeData), so the whole toolkit
+// restyles from one place.
+
+use uitheme
 
 // The id of the deepest widget under (x, y), or "" if none. Walks the hit path
 // from the root, remembering the last node that carries an "id" (so a click on
@@ -69,12 +74,13 @@ fn pressing(id) { mouse()["down"] && recall("ui_pressed", "") == id }
 // Colors shift on hover and press, so it feels alive.
 fn button(id, label, w, h) {
   let c =
-    if pressing(id) { "#1b2440" }
-    else { if hovering(id) { "#3a4a78" } else { "#2c3a60" } }
+    if pressing(id) { token("surface_lo") }
+    else { if hovering(id) { token("surface_hi") } else { token("surface") } }
+  let p = token("pad")
   {
-    "type": "col", "id": id, "w": w, "h": h, "pad": 18, "radius": 14,
+    "type": "col", "id": id, "w": w, "h": h, "pad": p, "radius": token("radius"),
     "color": hex_color(c),
-    "children": [ { "type": "text", "content": label, "w": w - 36, "h": h - 36 } ]
+    "children": [ { "type": "text", "content": label, "w": w - 2 * p, "h": h - 2 * p } ]
   }
 }
 
@@ -128,9 +134,10 @@ fn text_input(id, placeholder, w, h) {
   let val = recall(id, [])
   let text = if len(val) > 0 { join(val, "") } else { placeholder }
   let shown = if on { join([text, "|"], "") } else { text }
-  let c = if on { "#20263c" } else { "#141722" }
-  // border: [width, r, g, b, a] — blue when focused, muted otherwise
-  let bd = if on { [2, 90, 124, 255, 255] } else { [2, 42, 47, 64, 255] }
+  let c = if on { token("field_hi") } else { token("field") }
+  // accent border when focused, the theme's muted border otherwise
+  let acc = hex_color(token("accent"))
+  let bd = if on { [2, acc[0], acc[1], acc[2], 255] } else { token("border") }
   {
     "type": "col", "id": id, "w": w, "h": h, "pad": 16, "radius": 12,
     "color": hex_color(c), "border": bd,
@@ -143,7 +150,7 @@ fn text_input(id, placeholder, w, h) {
 fn checkbox(id, label, w, h) {
   let on = recall(id, false)
   let mark = if on { "[x] " } else { "[ ] " }
-  let c = if hovering(id) { "#242838" } else { "#1a1d2a" }
+  let c = if hovering(id) { token("field_hi") } else { token("field") }
   {
     "type": "col", "id": id, "w": w, "h": h, "pad": 16, "radius": 12,
     "color": hex_color(c),

@@ -5,6 +5,7 @@
 
 use widgets
 use anim
+use uitheme
 
 fn main() {
   // Apply last frame's click (events are detected in ui_tick, acted on next
@@ -14,8 +15,11 @@ fn main() {
   if hit == "dark" { remember("dark", !recall("dark", false)) }
   remember("ui_click", "")
 
+  // the "dark mode" checkbox picks the active theme; every widget restyles
+  set_theme(if recall("dark", false) { dark_theme() } else { light_theme() })
+
   let count = recall("count", 0)
-  let bg = if recall("dark", false) { "#060608" } else { "#12121a" }
+  let bg = token("bg")
   let name = join(recall("name", []), "")
   let greeting = if len(name) > 0 { join(["hi, ", name], "") } else { "type your name below" }
 
@@ -36,7 +40,7 @@ fn main() {
       // a bordered box with its label centered on both axes (engine alignment)
       {
         "type": "col", "w": 624, "h": 120, "radius": 14,
-        "color": hex_color("#171a26"), "border": [2, 42, 47, 64, 255],
+        "color": color_token("field"), "border": token("border"),
         "main": "center", "cross": "center",
         "children": [ { "type": "text", "content": "centered", "w": 180, "h": 36 } ]
       },
@@ -45,9 +49,9 @@ fn main() {
       {
         "type": "row", "w": 624, "h": 56, "gap": 8, "cross": "stretch",
         "children": [
-          { "type": "col", "flex": 1, "radius": 8, "color": hex_color("#3a4a78") },
-          { "type": "col", "flex": 2, "radius": 8, "color": hex_color("#5a7cff") },
-          { "type": "col", "flex": 1, "radius": 8, "color": hex_color("#3a4a78") }
+          { "type": "col", "flex": 1, "radius": 8, "color": color_token("surface_hi") },
+          { "type": "col", "flex": 2, "radius": 8, "color": color_token("accent") },
+          { "type": "col", "flex": 1, "radius": 8, "color": color_token("surface_hi") }
         ]
       },
       // a breathing bar: width pulses 140↔600 each 90-frame cycle, eased
