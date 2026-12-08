@@ -1,0 +1,47 @@
+// A popup-menu demo: a trigger button opens a floating list anchored below it;
+// picking an item closes the menu and updates the label. Built on popupmenu.vl.
+//   vela build --target web examples/popupmenu_demo.vl -o dist && (cd dist && python3 -m http.server)
+//
+// Note: the floating sheet must sit in a PAGE-LEVEL stack (full page size), not a
+// small anchor stack — hit-testing ignores a child drawn outside its parent's
+// bounds (velora-engine hit() early-returns outside the box). So we place the
+// sheet as the last child of a full-size stack and position it with an offset.
+
+use widgets
+use uitheme
+use popupmenu
+
+fn main() {
+  set_theme(dark_theme())
+
+  let items = ["Rename", "Duplicate", "Delete"]
+  popup_route("menu", len(items))
+
+  let w = 480
+  let h = 400
+  let mw = 220
+  let chosen = items[popup_value("menu")]
+
+  // content column; the trigger lands at x≈44, y≈104 (pad 44 + title 44 + gap 16)
+  let page = {
+    "type": "col", "pad": 44, "gap": 16, "color": color_token("bg"), "w": w, "h": h,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Velora Popup Menu", "w": 400, "h": 44 },
+      popup_trigger("menu", "Actions", mw),
+      { "type": "text", "color": color_token("text"),
+        "content": join(["last: ", chosen], ""), "w": 400, "h": 28 }
+    ]
+  }
+
+  // full-page stack so the floating menu is hit-testable; sheet offset to under
+  // the trigger (44 left, 104+44 top)
+  let scene = {
+    "type": "stack", "w": w, "h": h, "main": "start", "cross": "start",
+    "children": [
+      page,
+      { "type": "col", "offset": [44, 150], "w": mw, "children": [ popup_sheet("menu", items, mw) ] }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

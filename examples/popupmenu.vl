@@ -1,0 +1,72 @@
+// popupmenu.vl — an anchored popup menu (Flutter's PopupMenuButton), in pure
+// Vela. A trigger button that toggles a floating list of items anchored just
+// below it; picking an item stores the choice and closes the menu.
+//
+// Built on widgets.vl's hit-routing. The menu is drawn in a page-level stack so
+// it floats over other content — return the trigger and overlay separately, or
+// use popup_menu() which stacks them for you. Drive it with:
+//   if clicked(id)                  { remember(mkey, !recall(mkey, false)) }
+//   ... if clicked("<id>:item:<i>") { remember(vkey, i); close }
+// or just call popup_menu() + popup_route() per frame.
+
+use uitheme
+
+fn pm_open_key(id) { join([id, ".open"], "") }
+fn pm_item(id, i) { join([id, ":item:", to_str(i)], "") }
+
+// Which item index was last chosen for menu `id` (default 0).
+fn popup_value(id) { recall(join([id, ".val"], ""), 0) }
+
+// Per-frame routing: toggle on the trigger, pick + close on an item.
+fn popup_route(id, n) {
+  let hit = recall("ui_click", "")
+  if hit == id { remember(pm_open_key(id), !recall(pm_open_key(id), false)) }
+  let i = 0
+  while i < n {
+    if hit == pm_item(id, i) {
+      remember(join([id, ".val"], ""), i)
+      remember(pm_open_key(id), false)
+    }
+    i = i + 1
+  }
+}
+
+// The trigger button for menu `id` showing `label`, `w` wide.
+fn popup_trigger(id, label, w) {
+  let open = recall(pm_open_key(id), false)
+  let bg = if open { token("field_hi") } else { token("field") }
+  {
+    "type": "row", "id": id, "w": w, "h": 44, "pad": 12, "gap": 6, "radius": 10,
+    "cross": "center", "color": hex_color(bg),
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": label, "w": w - 56, "h": 22 },
+      { "type": "col", "flex": 1, "h": 1 },
+      { "type": "text", "color": color_token("text"), "content": "▾", "w": 16, "h": 22 }
+    ]
+  }
+}
+
+// The floating item list for menu `id` over `items`, `w` wide. Empty when closed.
+// Place it as the last child of a PAGE-LEVEL stack (full page size) and give it a
+// downward `offset` to sit below the trigger — hit-testing ignores a node drawn
+// outside its parent's bounds, so a small anchor stack would make items unclickable.
+fn popup_sheet(id, items, w) {
+  if recall(pm_open_key(id), false) {
+    let n = len(items)
+    let cells = []
+    let i = 0
+    while i < n {
+      let bg = if hovering(pm_item(id, i)) { token("field_hi") } else { token("field") }
+      push(cells, {
+        "type": "row", "id": pm_item(id, i), "w": w, "h": 42, "pad": 12, "cross": "center",
+        "color": hex_color(bg),
+        "children": [ { "type": "text", "color": color_token("text"), "content": items[i], "w": w - 24, "h": 20 } ]
+      })
+      i = i + 1
+    }
+    { "type": "col", "w": w, "radius": 12, "clip": true,
+      "border": [1, 255, 255, 255, 30], "children": cells }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}
