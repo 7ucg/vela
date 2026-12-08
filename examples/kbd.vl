@@ -1,0 +1,28 @@
+// kbd.vl — keyboard keycaps (a <kbd> shortcut display), in pure Vela. Renders a
+// list of keys as raised caps joined by "+". Pure render — no state. Handy in
+// command palettes, help overlays and cheat sheets.
+
+use uitheme
+
+// One raised keycap holding `label`.
+fn keycap(label) {
+  let kw = 14 * len(label) + 20
+  { "type": "row", "h": 34, "w": kw, "pad": 8, "radius": 8, "main": "center", "cross": "center",
+    "color": color_token("field_hi"), "border": [1, 255, 255, 255, 45],
+    "children": [ { "type": "text", "color": color_token("text"), "content": label, "w": kw - 16, "h": 20 } ] }
+}
+
+// A shortcut: keycaps for `keys` joined by dim "+" separators.
+fn keycaps(keys) {
+  let kids = []
+  let i = 0
+  while i < len(keys) {
+    push(kids, keycap(keys[i]))
+    if i < len(keys) - 1 {
+      push(kids, { "type": "row", "h": 34, "cross": "center",
+        "children": [ { "type": "text", "color": hex_color(token("line")), "content": "+", "w": 16, "h": 20 } ] })
+    }
+    i = i + 1
+  }
+  { "type": "row", "gap": 8, "cross": "center", "children": kids }
+}

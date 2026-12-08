@@ -1,0 +1,29 @@
+// A keycaps demo: a small cheat sheet of shortcuts rendered as raised keys.
+// Built on kbd.vl + uitheme.vl.
+//   vela build --target web examples/kbd_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use kbd
+
+fn row(label, keys) {
+  { "type": "row", "cross": "center", "gap": 20,
+    "children": [
+      { "type": "text", "color": hex_color(token("line")), "content": label, "w": 210, "h": 22 },
+      keycaps(keys)
+    ] }
+}
+
+fn main() {
+  set_theme(dark_theme())
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 20, "color": color_token("bg"), "w": 520, "h": 300,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Shortcuts", "w": 400, "h": 40 },
+      row("Command palette", ["Ctrl", "K"]),
+      row("Save", ["Ctrl", "S"]),
+      row("Switch tab", ["Ctrl", "Tab"])
+    ]
+  }
+  scene
+}
