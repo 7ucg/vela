@@ -12,6 +12,11 @@ wgpu = "31"
 pollster = "1"
 png = "0.18"
 
+# Host-only (examples/benches/tests; NOT pulled into the android/wasm .so builds):
+# the desktop winit spike that renders the quad into a visible window.
+[dev-dependencies]
+winit = "0.30"
+
 # Android-only: the JNI surface handoff in src/android.rs. Host/iOS builds skip these.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

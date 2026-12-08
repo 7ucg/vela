@@ -12,7 +12,7 @@ use std::borrow::Cow;
 mod android;
 
 /// Clear color shared by the offscreen and on-surface render paths.
-pub(crate) const CLEAR: wgpu::Color = wgpu::Color {
+pub const CLEAR: wgpu::Color = wgpu::Color {
     r: 0.07,
     g: 0.08,
     b: 0.11,
@@ -20,11 +20,9 @@ pub(crate) const CLEAR: wgpu::Color = wgpu::Color {
 };
 
 /// Build the quad render pipeline for a target format — shared by the offscreen
-/// (`render_async`) and on-surface (Android) paths so the two can't drift.
-pub(crate) fn make_pipeline(
-    device: &wgpu::Device,
-    format: wgpu::TextureFormat,
-) -> wgpu::RenderPipeline {
+/// (`render_async`), on-surface Android (`android::render_once`) and desktop
+/// winit (`examples/desktop.rs`) paths so none of them can drift.
+pub fn make_pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("quad"),
         source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(include_str!("shader.wgsl"))),
@@ -64,16 +62,17 @@ pub fn render_quad_rgba(width: u32, height: u32) -> Vec<u8> {
 async fn render_async(width: u32, height: u32) -> Vec<u8> {
     // bytes_per_row must be 256-aligned for copy_texture_to_buffer; 512*4=2048 is.
     assert!(
-        (width * 4) % 256 == 0,
+        (width * 4).is_multiple_of(256),
         "pick a width whose *4 is 256-aligned"
     );
 
     let instance = wgpu::Instance::default();
 
-    let mut opts = wgpu::RequestAdapterOptions::default();
-    opts.power_preference = wgpu::PowerPreference::HighPerformance;
     let adapter = instance
-        .request_adapter(&opts)
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })
         .await
         .expect("no suitable GPU adapter");
     let (device, queue) = adapter
@@ -157,6 +156,5 @@ async fn render_async(width: u32, height: u32) -> Vec<u8> {
     });
     device.poll(wgpu::PollType::wait_indefinitely()).ok();
     rx.recv().unwrap().unwrap();
-    let data = slice.get_mapped_range().unwrap().to_vec();
-    data
+    slice.get_mapped_range().unwrap().to_vec()
 }
