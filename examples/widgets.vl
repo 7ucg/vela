@@ -183,3 +183,44 @@ fn slider(id, w, h) {
     ]
   }
 }
+
+// A toggle switch: a pill track with a knob that slides to the right when on.
+// Toggle its state like a checkbox: if clicked(id) { remember(id, !recall(id, false)) }.
+fn switch(id, w, h) {
+  let on = recall(id, false)
+  let track = if on { color_token("accent") } else { color_token("field") }
+  let knob = h - 8 // 4px inset top and bottom
+  {
+    "type": "row", "id": id, "w": w, "h": h, "radius": h / 2, "pad": 4,
+    "color": track, "cross": "center", "main": if on { "end" } else { "start" },
+    "children": [
+      { "type": "col", "w": knob, "h": knob, "radius": knob / 2, "color": hex_color("#ffffff") }
+    ]
+  }
+}
+
+// A non-interactive progress bar showing `value` (0..1) as an accent fill.
+fn progress(value, w, h) {
+  let fw = clamp(value * to_float(w), 0.0, to_float(w))
+  {
+    "type": "col", "w": w, "h": h, "radius": h / 2, "color": color_token("field"),
+    "children": [
+      { "type": "col", "w": fw, "h": h, "radius": h / 2, "color": color_token("accent") }
+    ]
+  }
+}
+
+// A themed surface card wrapping `child` (Flutter's Card): padded, rounded,
+// bordered. Height is measured from the child; `w` pins the width.
+fn card(child, w) {
+  {
+    "type": "col", "w": w, "pad": token("pad"), "radius": token("radius"),
+    "color": color_token("surface"), "border": token("border"),
+    "children": [ child ]
+  }
+}
+
+// A thin horizontal divider line, `w` wide.
+fn divider(w) {
+  { "type": "col", "w": w, "h": 2, "radius": 1, "color": color_token("line") }
+}

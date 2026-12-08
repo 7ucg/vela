@@ -13,6 +13,7 @@ fn main() {
   let hit = recall("ui_click", "")
   if hit == "inc" { remember("count", recall("count", 0) + 1) }
   if hit == "dark" { remember("dark", !recall("dark", false)) }
+  if hit == "wifi" { remember("wifi", !recall("wifi", false)) }
   remember("ui_click", "")
 
   // the "dark mode" checkbox picks the active theme; every widget restyles
@@ -47,6 +48,22 @@ fn main() {
           { "type": "text", "color": color_token("text"), "content": join([pct, "%"], ""), "w": 84, "h": 36 }
         ]
       },
+      // a card holding a progress bar (driven by the slider), a divider, and a
+      // toggle switch — exercises card/progress/divider/switch together
+      card({
+        "type": "col", "gap": 18,
+        "children": [
+          progress(vol, 588, 12),
+          divider(588),
+          {
+            "type": "row", "gap": 20, "cross": "center",
+            "children": [
+              switch("wifi", 92, 48),
+              { "type": "text", "color": color_token("text"), "content": "Wi-Fi", "w": 120, "h": 36 }
+            ]
+          }
+        ]
+      }, 624),
       // a bordered box with its label centered on both axes (engine alignment)
       {
         "type": "col", "w": 624, "h": 120, "radius": 14,
