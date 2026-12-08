@@ -1,0 +1,70 @@
+// musicplayer.vl — a now-playing / music card, in pure Vela. Album art, track
+// title + artist, a progress bar with times, and prev / play-pause / next round
+// buttons. Built on widgets.vl's hit-routing; buttons carry ids "<id>.prev",
+// "<id>.play", "<id>.next". Drive with ui_tick and read the clicks. Call per frame.
+
+use uitheme
+use widgets
+
+fn mp_time(sec) {
+  let m = sec / 60
+  let s = sec - m * 60
+  let ss = if s < 10 { join(["0", to_str(s)], "") } else { to_str(s) }
+  join([to_str(m), ":", ss], "")
+}
+
+// A round control button carrying `bid`; `glyph` is its label. `big` makes it the
+// primary (accent) play button.
+fn mp_btn(bid, glyph, big) {
+  let sz = if big { 56 } else { 44 }
+  let bg = if big { token("accent") } else { if hovering(bid) { token("field_hi") } else { token("field") } }
+  let fg = if big { "#ffffff" } else { token("text") }
+  { "type": "row", "id": bid, "w": sz, "h": sz, "radius": sz / 2, "main": "center", "cross": "center",
+    "color": hex_color(bg),
+    "children": [ { "type": "text", "color": hex_color(fg), "content": glyph, "w": 24, "h": 24 } ] }
+}
+
+// The primary play/pause button: a ▶ glyph when paused, two bars when playing
+// (the pause glyph isn't in the render font, so draw it from boxes).
+fn mp_play(bid, playing) {
+  let kids = if playing {
+    [ { "type": "row", "gap": 6, "main": "center", "cross": "center",
+        "children": [
+          { "type": "row", "w": 5, "h": 20, "radius": 2, "color": hex_color("#ffffff") },
+          { "type": "row", "w": 5, "h": 20, "radius": 2, "color": hex_color("#ffffff") }
+        ] } ]
+  } else {
+    [ { "type": "text", "color": hex_color("#ffffff"), "content": "▶", "w": 24, "h": 24 } ]
+  }
+  { "type": "row", "id": bid, "w": 56, "h": 56, "radius": 28, "main": "center", "cross": "center",
+    "color": color_token("accent"), "children": kids }
+}
+
+// A player card `w` wide. `pos`/`dur` are seconds; `playing` picks the glyph.
+fn music_player(id, title, artist, pos, dur, playing, w) {
+  let v = clamp(to_float(pos) / to_float(dur), 0.0, 1.0)
+  let fw = to_int(to_float(w - 56) * v)
+  { "type": "col", "w": w, "pad": 28, "gap": 18, "radius": 20, "color": color_token("surface"),
+    "border": token("border"), "cross": "center",
+    "children": [
+      { "type": "row", "w": 120, "h": 120, "radius": 16, "main": "center", "cross": "center",
+        "color": color_token("surface_hi"),
+        "children": [ { "type": "text", "color": color_token("text"), "content": "♪", "w": 40, "h": 44 } ] },
+      { "type": "text", "color": color_token("text"), "content": title, "w": min(16 * len(title), w - 56), "h": 26 },
+      { "type": "text", "color": hex_color(token("line")), "content": artist, "w": min(12 * len(artist), w - 56), "h": 20 },
+      { "type": "stack", "w": w - 56, "h": 6, "radius": 3, "clip": true, "color": color_token("field"),
+        "children": [ { "type": "row", "w": fw, "h": 6, "radius": 3, "color": color_token("accent") } ] },
+      { "type": "row", "w": w - 56, "cross": "center",
+        "children": [
+          { "type": "text", "color": hex_color(token("line")), "content": mp_time(pos), "w": 50, "h": 18 },
+          { "type": "row", "flex": 1, "h": 1 },
+          { "type": "text", "color": hex_color(token("line")), "content": mp_time(dur), "w": 50, "h": 18 }
+        ] },
+      { "type": "row", "gap": 22, "main": "center", "cross": "center",
+        "children": [
+          mp_btn(join([id, ".prev"], ""), "⏮", false),
+          mp_play(join([id, ".play"], ""), playing),
+          mp_btn(join([id, ".next"], ""), "⏭", false)
+        ] }
+    ] }
+}

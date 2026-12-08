@@ -1,0 +1,35 @@
+// A music-player demo: play/pause toggles and advances the position; prev/next
+// jump the track. Built on musicplayer.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/musicplayer_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use musicplayer
+
+fn main() {
+  set_theme(dark_theme())
+
+  let tracks = [["Clair de Lune", "Debussy", 248], ["Gymnopédie No.1", "Satie", 210], ["Prelude in C", "Bach", 132]]
+
+  let ti = recall("track", 0)
+  if clicked("mp.next") { remember("track", (ti + 1) - ((ti + 1) / len(tracks)) * len(tracks)) remember("pos", 0) }
+  if clicked("mp.prev") { remember("track", if ti == 0 { len(tracks) - 1 } else { ti - 1 }) remember("pos", 0) }
+  if clicked("mp.play") { remember("playing", !recall("playing", false)) }
+
+  let t = recall("track", 0)
+  let dur = tracks[t][2]
+  let playing = recall("playing", false)
+
+  // advance position ~1s every 2 frames while playing, loop at the end
+  let pos = recall("pos", 0)
+  if playing { remember("pos", if pos >= dur { 0 } else { pos + 1 }) }
+
+  let scene = {
+    "type": "col", "pad": 30, "color": color_token("bg"), "w": 400, "h": 520, "main": "center", "cross": "center",
+    "children": [
+      music_player("mp", tracks[t][0], tracks[t][1], recall("pos", 0), dur, playing, 320)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
