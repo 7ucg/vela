@@ -1,0 +1,81 @@
+// menubar.vl — a desktop menu bar (Flutter's MenuBar), in pure Vela. A top row
+// of menu titles; clicking one drops a list of items beneath it. Picking an item
+// records the command and closes the menu.
+//
+// Built on widgets.vl's hit-routing. The open menu index is stored under
+// "<id>.open" (-1 = none). Titles carry id "<id>:m<i>", items "<id>:m<i>:i<j>".
+// The dropdown floats, so place menu_dropdown() in a PAGE-LEVEL stack (full
+// page). Drive both with menubar_route(). Call per frame.
+
+use uitheme
+
+fn mb_okey(id) { join([id, ".open"], "") }
+fn mb_open(id) { recall(mb_okey(id), 0 - 1) }
+fn mb_title_id(id, i) { join([id, ":m", to_str(i)], "") }
+fn mb_item_id(id, i, j) { join([id, ":m", to_str(i), ":i", to_str(j)], "") }
+fn menu_command(id) { recall(join([id, ".cmd"], ""), "none") }
+
+// Per-frame routing: toggle a menu on its title, pick + close on an item.
+fn menubar_route(id, titles, items) {
+  let hit = recall("ui_click", "")
+  let open = recall(mb_okey(id), 0 - 1)
+  let i = 0
+  while i < len(titles) {
+    if hit == mb_title_id(id, i) {
+      remember(mb_okey(id), if open == i { 0 - 1 } else { i }) // click open menu closes it
+    }
+    let j = 0
+    while j < len(items[i]) {
+      if hit == mb_item_id(id, i, j) {
+        remember(join([id, ".cmd"], ""), items[i][j])
+        remember(mb_okey(id), 0 - 1)
+      }
+      j = j + 1
+    }
+    i = i + 1
+  }
+}
+
+// The top bar row. Each title is `tw` wide; the open one is tinted.
+fn menu_bar(id, titles, tw) {
+  let open = recall(mb_okey(id), 0 - 1)
+  let cells = []
+  let i = 0
+  while i < len(titles) {
+    let on = i == open
+    let bg = if on { token("field_hi") } else { token("field") }
+    push(cells, {
+      "type": "row", "id": mb_title_id(id, i), "w": tw, "h": 40, "pad": 12, "cross": "center",
+      "color": hex_color(bg),
+      "children": [ { "type": "text", "color": color_token("text"), "content": titles[i], "w": tw - 20, "h": 20 } ]
+    })
+    i = i + 1
+  }
+  { "type": "row", "h": 40, "color": hex_color(token("field")),
+    "border": [1, 255, 255, 255, 20], "children": cells }
+}
+
+// The floating dropdown for the open menu, anchored under its title. Place it in
+// a page-level stack; `bar_y` is the bar's top, `tw` the title width.
+fn menu_dropdown(id, items, tw, bar_y) {
+  let open = recall(mb_okey(id), 0 - 1)
+  if open >= 0 {
+    let its = items[open]
+    let dw = 180
+    let rows = []
+    let j = 0
+    while j < len(its) {
+      let iid = mb_item_id(id, open, j)
+      let bg = if hovering(iid) { token("field_hi") } else { token("field") }
+      push(rows, {
+        "type": "row", "id": iid, "w": dw, "h": 40, "pad": 14, "cross": "center", "color": hex_color(bg),
+        "children": [ { "type": "text", "color": color_token("text"), "content": its[j], "w": dw - 28, "h": 20 } ]
+      })
+      j = j + 1
+    }
+    { "type": "col", "w": dw, "offset": [open * tw, bar_y + 40], "radius": 10, "clip": true,
+      "border": [1, 255, 255, 255, 30], "children": rows }
+  } else {
+    { "type": "col", "w": 0, "h": 0 }
+  }
+}
