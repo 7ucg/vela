@@ -1,0 +1,26 @@
+// A weather demo: current conditions with a 5-day forecast strip. Built on
+// weather.vl + uitheme.vl.
+//   vela build --target web examples/weather_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use weather
+
+fn main() {
+  set_theme(dark_theme())
+
+  let days = [
+    ["Mon", "☀", 24, 14],
+    ["Tue", "⛅", 22, 13],
+    ["Wed", "☁", 19, 12],
+    ["Thu", "☀", 25, 15],
+    ["Fri", "☀", 26, 16]
+  ]
+
+  let scene = {
+    "type": "col", "pad": 40, "color": color_token("bg"), "w": 480, "h": 360, "main": "center", "cross": "center",
+    "children": [
+      weather_card("Berlin", "☀", 23, "Sunny · feels 21°", days, 400)
+    ]
+  }
+  scene
+}

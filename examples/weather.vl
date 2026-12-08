@@ -1,0 +1,39 @@
+// weather.vl — a weather card, in pure Vela. A big current temperature with a
+// condition glyph and place, then a row of day forecasts (glyph + hi/lo). Pure
+// render — no state.
+
+use uitheme
+
+fn wx_day(label, glyph, hi, lo) {
+  { "type": "col", "gap": 6, "cross": "center", "w": 64,
+    "children": [
+      { "type": "text", "color": hex_color(token("line")), "content": label, "w": 64, "h": 18 },
+      { "type": "text", "color": color_token("text"), "content": glyph, "w": 64, "h": 30 },
+      { "type": "text", "color": color_token("text"), "content": join([to_str(hi), "°"], ""), "w": 64, "h": 18 },
+      { "type": "text", "color": hex_color(token("line")), "content": join([to_str(lo), "°"], ""), "w": 64, "h": 18 }
+    ] }
+}
+
+// A weather card `w` wide. `days` is a list of [label, glyph, hi, lo].
+fn weather_card(place, glyph, temp, cond, days, w) {
+  let cells = []
+  let i = 0
+  while i < len(days) {
+    push(cells, wx_day(days[i][0], days[i][1], days[i][2], days[i][3]))
+    i = i + 1
+  }
+  { "type": "col", "w": w, "pad": 28, "gap": 20, "radius": 20, "color": color_token("surface"), "border": token("border"),
+    "children": [
+      { "type": "row", "cross": "center", "gap": 16,
+        "children": [
+          { "type": "text", "color": color_token("text"), "content": glyph, "w": 72, "h": 72 },
+          { "type": "col", "gap": 4, "flex": 1,
+            "children": [
+              { "type": "text", "color": color_token("text"), "content": join([to_str(temp), "°"], ""), "w": 160, "h": 48 },
+              { "type": "text", "color": hex_color(token("accent")), "content": place, "w": w - 140, "h": 20 },
+              { "type": "text", "color": hex_color(token("line")), "content": cond, "w": w - 140, "h": 18 }
+            ] }
+        ] },
+      { "type": "row", "gap": 6, "main": "center", "children": cells }
+    ] }
+}
