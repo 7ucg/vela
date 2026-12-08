@@ -1,0 +1,35 @@
+// An input-chip demo: dismissible tag chips; tap a chip's ✕ to remove it. Built
+// on inputchip.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/inputchip_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use inputchip
+
+fn main() {
+  set_theme(dark_theme())
+
+  let labels = ["Rust", "Vela", "GPU", "Web"]
+  let n = len(labels)
+
+  let hit = recall("ui_click", "")
+  let i = 0
+  let left = 0
+  while i < n {
+    if hit == chip_x("tags", i) { chip_delete("tags", i) }
+    if !chip_gone("tags", i) { left = left + 1 }
+    i = i + 1
+  }
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 22, "color": color_token("bg"), "w": 520, "h": 280,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Tags", "w": 420, "h": 44 },
+      input_chips("tags", labels),
+      { "type": "text", "color": hex_color(token("field_hi")),
+        "content": join([to_str(left), " remaining"], ""), "w": 420, "h": 26 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

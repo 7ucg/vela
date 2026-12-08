@@ -1,0 +1,42 @@
+// inputchip.vl — deletable input chips (Flutter's InputChip), in pure Vela. A
+// pill with a label and a trailing ✕; tapping the ✕ removes the chip. Unlike
+// chips.vl (toggle filters) these are dismissible tokens, e.g. selected tags.
+//
+// Built on widgets.vl's hit-routing: the ✕ of chip i carries id "<id>:<i>:x",
+// and a removed flag is stored under "<id>:<i>.gone". Wire taps in the program:
+//   ... if hit == chip_x(id, i) { chip_delete(id, i) }
+// Call per frame; chip_gone(id, i) reports whether chip i was dismissed.
+
+use uitheme
+
+fn chip_x(id, i) { join([id, ":", to_str(i), ":x"], "") }
+fn chip_gone(id, i) { recall(join([id, ":", to_str(i), ".gone"], ""), false) }
+fn chip_delete(id, i) { remember(join([id, ":", to_str(i), ".gone"], ""), true) }
+
+// A single input chip: `label` with a trailing ✕ (its own hit target).
+fn input_chip(id, i, label) {
+  let xid = chip_x(id, i)
+  let xbg = if hovering(xid) { token("accent") } else { token("field_hi") }
+  {
+    "type": "row", "h": 40, "pad": 8, "gap": 8, "radius": 20, "cross": "center",
+    "color": hex_color(token("field")), "border": [1, 255, 255, 255, 30],
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": label, "w": 8 * len(label) + 12, "h": 22 },
+      // the ✕ delete button
+      { "type": "row", "id": xid, "w": 24, "h": 24, "radius": 12, "main": "center", "cross": "center",
+        "color": hex_color(xbg),
+        "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": "✕", "w": 12, "h": 14 } ] }
+    ]
+  }
+}
+
+// A wrapping-less row of the still-present chips in `id` over `labels`.
+fn input_chips(id, labels) {
+  let kids = []
+  let i = 0
+  while i < len(labels) {
+    if !chip_gone(id, i) { push(kids, input_chip(id, i, labels[i])) }
+    i = i + 1
+  }
+  { "type": "row", "gap": 10, "cross": "center", "children": kids }
+}
