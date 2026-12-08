@@ -5,7 +5,7 @@
 
 use widgets
 use uitheme
-use tabs
+use uitabs
 
 fn heading(t) {
   { "type": "text", "color": color_token("text"), "content": t, "w": 600, "h": 44 }
@@ -44,7 +44,7 @@ fn main() {
   let scene = {
     "type": "col", "pad": 40, "gap": 28, "color": color_token("bg"), "w": 720, "h": 480,
     "children": [
-      tabs("main_tabs", ["Home", "Profile", "Settings"], 640),
+      tab_bar("main_tabs", ["Home", "Profile", "Settings"], 640),
       divider(640),
       tab_view("main_tabs", [home, profile, settings])
     ]

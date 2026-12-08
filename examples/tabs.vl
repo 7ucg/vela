@@ -1,60 +1,33 @@
-// tabs.vl — a tab bar + tab view (Flutter's TabBar / TabBarView), in pure Vela.
-//
-// A tab bar is a row of labels; the selected one wears the accent color and an
-// underline. It owns its selection in the host store under `id`, handling the
-// click itself — so a program just renders tabs(id, labels, w) and picks the
-// body with tab_view(id, bodies). Built on widgets.vl's hit-routing: each tab
-// cell carries id "<id>:<index>", and ui_tick resolves a click to the deepest.
-//
-// Call tabs() and tab_view() every frame. tabs() reads last frame's click and
-// updates the selection before building the bar, so the bar and body always
-// agree within the same frame.
-
-use uitheme
-
-// One tab cell: the label plus a 3px underline that is accent when selected and
-// invisible otherwise. Selected text is accent; unselected is the muted text.
-fn tab_cell(id, label, i, active, w) {
-  let on = i == active
-  let tc = if on { color_token("accent") } else { color_token("text") }
-  let line = if on { color_token("accent") } else { [0, 0, 0, 0] }
+// Velora tabs component (M5 SDK): a horizontal tab bar. The active tab gets the
+// accent fill, the rest a muted one. Built as a scene Map the `layout` native
+// turns into draw commands — the SDK is written in Vela.
+fn tab(label, active) {
+  let color = if active { [154, 160, 255, 255] } else { [40, 44, 60, 255] }
   {
-    "type": "col", "id": join([id, ":", to_str(i)], ""), "w": w, "gap": 10,
-    "pad": 10, "cross": "center",
-    "children": [
-      { "type": "text", "color": tc, "content": label, "w": w - 20, "h": 28 },
-      { "type": "col", "w": w - 20, "h": 3, "radius": 2, "color": line }
-    ]
+    "type": "row",
+    "pad": 6,
+    "radius": 4,
+    "color": color,
+    "children": [{ "type": "text", "content": label, "w": 48, "h": 14 }]
   }
 }
 
-// A tab bar `w` wide over `labels` (a list of strings). Selecting a tab is
-// handled here: last frame's click on cell "<id>:<i>" sets the selection to i.
-// The cells split `w` evenly. Read the selection with active_tab(id).
-fn tabs(id, labels, w) {
-  let hit = recall("ui_click", "")
-  let n = len(labels)
-  // apply a click on any cell to the stored selection
+fn tabs(labels, active) {
+  let kids = []
   let i = 0
-  while i < n {
-    if hit == join([id, ":", to_str(i)], "") { remember(id, i) }
+  while i < len(labels) {
+    push(kids, tab(labels[i], i == active))
     i = i + 1
   }
-  let active = recall(id, 0)
-  let cw = w / n
-  let cells = []
-  let j = 0
-  while j < n {
-    push(cells, tab_cell(id, labels[j], j, active, cw))
-    j = j + 1
-  }
-  { "type": "row", "id": id, "w": w, "children": cells }
+  { "type": "row", "gap": 6, "children": kids }
 }
 
-// The selected tab index for `id` (0 until a tab is picked).
-fn active_tab(id) { recall(id, 0) }
-
-// Pick the body for the selected tab: bodies[active_tab(id)] (Flutter's
-// TabBarView). `bodies` is a list of scene nodes, one per tab, same order as
-// the labels passed to tabs().
-fn tab_view(id, bodies) { bodies[recall(id, 0)] }
+fn main() {
+  let bar = tabs(["Home", "Search", "Profile"], 1)
+  let cmds = layout(bar)
+  print("cmds", len(cmds))        // each tab = rounded_fill + text; 3 tabs -> 6
+  print("first", cmds[0]["cmd"])
+  // the active (2nd) tab's fill is cmds[2]; its color is the accent
+  let c = cmds[2]["color"]
+  print("active", c[0], c[1], c[2])
+}
