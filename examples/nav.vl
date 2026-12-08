@@ -4,7 +4,10 @@
 //
 // Immediate-mode flow: handle a click by calling navigate()/back() (clicks are
 // detected in ui_tick and acted on next frame, like every other widget event),
-// then build the scene for route().
+// then build the scene for route(). Wrap the active screen in nav_page(body, w)
+// for a sliding page transition.
+
+use anim
 
 // The route stack (defaults to ["home"] until the app navigates).
 fn nav_stack() { recall("nav", ["home"]) }
@@ -38,3 +41,25 @@ fn depth() { len(nav_stack()) }
 
 // Reset the stack to a single root route.
 fn nav_reset(name) { remember("nav", [name]) }
+
+// Wrap the active screen `body` (w wide) in a sliding page transition (Flutter's
+// MaterialPageRoute). On a route change it replays a short slide: a push enters
+// from the right, a pop (back) enters from the left. Detects the change by
+// comparing the live route/depth against the stored ones, then plays a one-shot
+// anim from anim.vl. Call it on the body every frame.
+fn nav_page(body, w) {
+  let r = route()
+  let d = depth()
+  let last_r = recall("nav_route", r)
+  let last_d = recall("nav_depth", d)
+  if r != last_r {
+    reset("nav_slide")                              // restart the slide
+    remember("nav_route", r)
+    remember("nav_dir", if d < last_d { 0 - 1 } else { 1 }) // -1 = back (from left)
+    remember("nav_depth", d)
+  }
+  let dir = recall("nav_dir", 1)
+  let t = anim("nav_slide", 16)                      // 16-frame slide
+  let dx = lerp(w * dir, 0, ease_out(t))             // from off-screen → 0
+  { "type": "col", "offset": [dx, 0], "children": [body] }
+}

@@ -70,7 +70,7 @@ fn main() {
     "type": "col", "pad": 32, "gap": 26, "color": color_token("bg"),
     "children": [
       { "type": "row", "gap": 18, "cross": "center", "children": bar },
-      body
+      nav_page(body, 620)
     ]
   }
   ui_tick(scene)
