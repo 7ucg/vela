@@ -80,6 +80,7 @@ pub fn register_pure(vm: &mut Vm) {
     vm.register("pointer_release", Box::new(native_pointer_release));
     vm.register("pointer_key", Box::new(native_pointer_key));
     vm.register("scene_tree", Box::new(native_scene_tree));
+    vm.register("type_of", Box::new(native_type_of));
 }
 
 /// The host-only natives: stdout `print`, fs, env, clock, sleep, http. Needs a
@@ -169,6 +170,7 @@ pub const NATIVE_NAMES: &[&str] = &[
     "pointer_release",
     "pointer_key",
     "scene_tree",
+    "type_of",
 ];
 
 fn as_str(v: Option<&Value>, who: &str) -> Result<String, String> {
@@ -1303,6 +1305,28 @@ fn native_scene_tree(args: &[Value]) -> Result<Value, String> {
     Ok(Value::str(scene_tree_string(root)?))
 }
 
+/// `type_of(v)` → the runtime type of `v` as a lowercase string: `"unit"`,
+/// `"int"`, `"float"`, `"bool"`, `"char"`, `"str"`, `"list"`, `"map"`,
+/// `"struct"`, `"enum"` or `"fn"`. Lets a program branch on a dynamic value's
+/// shape (e.g. a route tree node that is either a nested map or a leaf string).
+fn native_type_of(args: &[Value]) -> Result<Value, String> {
+    let v = args.first().ok_or("type_of expects one argument")?;
+    let t = match v {
+        Value::Unit => "unit",
+        Value::Int(_) => "int",
+        Value::Float(_) => "float",
+        Value::Bool(_) => "bool",
+        Value::Char(_) => "char",
+        Value::Str(_) => "str",
+        Value::List(_) => "list",
+        Value::Map(_) => "map",
+        Value::Struct(_) => "struct",
+        Value::Enum(_) => "enum",
+        Value::Func(_) | Value::Closure(_) => "fn",
+    };
+    Ok(Value::str(t.to_string()))
+}
+
 /// The indented scene-tree dump as a plain string, so tools (e.g. `vela tree`)
 /// can render a scene Value without going through the `scene_tree` native.
 pub fn scene_tree_string(root: &Value) -> Result<String, String> {
@@ -2029,5 +2053,27 @@ mod tests {
         // arity / type errors
         assert!(native_sin(&[Value::str("x")]).is_err());
         assert!(native_atan2(&[Value::Float(1.0)]).is_err());
+    }
+
+    #[test]
+    fn type_of_names_each_runtime_type() {
+        let s = |v: Value| match native_type_of(&[v]).unwrap() {
+            Value::Str(s) => (*s).clone(),
+            other => panic!("expected Str, got {other:?}"),
+        };
+        assert_eq!(s(Value::Int(1)), "int");
+        assert_eq!(s(Value::Float(1.0)), "float");
+        assert_eq!(s(Value::Bool(true)), "bool");
+        assert_eq!(s(Value::str("x")), "str");
+        assert_eq!(s(Value::Unit), "unit");
+        assert_eq!(s(Value::list(vec![Value::Int(1)])), "list");
+        // map value
+        let m = Value::Map(std::rc::Rc::new(std::cell::RefCell::new(vec![(
+            Value::str("a"),
+            Value::Int(1),
+        )])));
+        assert_eq!(s(m), "map");
+        // no argument is an error
+        assert!(native_type_of(&[]).is_err());
     }
 }

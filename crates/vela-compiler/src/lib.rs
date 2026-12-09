@@ -95,6 +95,7 @@ pub const NATIVE_NAMES: &[&str] = &[
     "pointer_release",
     "pointer_key",
     "scene_tree",
+    "type_of",
     // cooperative tasks — intercepted by the VM, not registered in vela-std
     "spawn",
     "wait",
