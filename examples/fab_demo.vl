@@ -1,0 +1,33 @@
+// A FAB demo: a mini edit FAB, a regular add FAB and an extended Compose FAB.
+// Each press bumps a counter so the routing is visible. Built on fab.vl +
+// widgets.vl + uitheme.vl.
+//   vela build --target web examples/fab_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use fab
+
+fn main() {
+  set_theme(dark_theme())
+
+  if clicked("fab.edit") { remember("n", recall("n", 0) + 1) }
+  if clicked("fab.add") { remember("n", recall("n", 0) + 1) }
+  if clicked("fab.compose") { remember("n", recall("n", 0) + 1) }
+  let n = recall("n", 0)
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 32, "color": color_token("bg"), "w": 440, "h": 340, "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"),
+        "content": join(["Actions fired: ", to_str(n)], ""), "w": 360, "h": 34 },
+      { "type": "row", "gap": 28, "cross": "center",
+        "children": [
+          fab("fab.edit", "✎", 46),
+          fab("fab.add", "+", 66)
+        ] },
+      fab_extended("fab.compose", "+", "Compose")
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

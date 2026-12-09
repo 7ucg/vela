@@ -1,0 +1,34 @@
+// fab.vl — floating action buttons (Flutter's FloatingActionButton), in pure
+// Vela. A round accent button carrying a glyph, in mini / regular sizes, plus an
+// extended variant with a trailing label. Hover brightens, press darkens.
+//
+// Built on widgets.vl: each carries an "id" that ui_tick routes; read clicked(id)
+// in the program. Call per frame.
+
+use uitheme
+use widgets
+
+// Accent by default, brighter on hover, darker while pressed.
+fn fab_bg(id) {
+  if pressing(id) { token("surface_hi") } else {
+    if hovering(id) { "#6d8cff" } else { token("accent") }
+  }
+}
+
+// A circular FAB of diameter `d` carrying `glyph`, id `id`.
+fn fab(id, glyph, d) {
+  { "type": "row", "id": id, "w": d, "h": d, "radius": d / 2, "main": "center", "cross": "center",
+    "color": hex_color(fab_bg(id)),
+    "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": glyph, "w": d / 2, "h": d / 2 } ] }
+}
+
+// An extended FAB: a pill with `glyph` + `label`, id `id`.
+fn fab_extended(id, glyph, label) {
+  let tw = 15 * len(label) + 8
+  { "type": "row", "id": id, "h": 52, "pad": 20, "gap": 10, "radius": 26, "main": "center", "cross": "center",
+    "color": hex_color(fab_bg(id)),
+    "children": [
+      { "type": "text", "color": hex_color("#ffffff"), "content": glyph, "w": 22, "h": 24 },
+      { "type": "text", "color": hex_color("#ffffff"), "content": label, "w": tw, "h": 24 }
+    ] }
+}
