@@ -151,3 +151,49 @@ fn clipped_fills_match() {
         "clipped GPU output must match software"
     );
 }
+
+#[test]
+fn rounded_fill_and_border_match() {
+    if !gpu_available() {
+        return;
+    }
+    // A rounded fill plus a rounded border ring on top — the SDF fragment path.
+    // Byte-exact because the shader's in_round_rect is the CPU's test verbatim
+    // (binary pixel-centre coverage, no AA) under the shared REPLACE blend.
+    let r = Rect {
+        x: 6.0,
+        y: 8.0,
+        w: 48.0,
+        h: 30.0,
+    };
+    let cmds = vec![
+        DrawCmd::RoundedFill {
+            rect: r,
+            color: [70, 130, 210, 255],
+            radius: 8.0,
+        },
+        DrawCmd::Border {
+            rect: r,
+            color: [240, 240, 120, 255],
+            width: 3.0,
+            radius: 8.0,
+        },
+    ];
+    let bg = [14, 14, 20, 255];
+    let soft = velora_engine::rasterize(&cmds, 64, 48, bg);
+    let gpu = velora_gpu::render(&cmds, 64, 48, bg);
+    let diffs = gpu
+        .rgba
+        .iter()
+        .zip(&soft.rgba)
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(
+        diffs, 0,
+        "{diffs} bytes differ: GPU SDF rounding must match the software rasterizer"
+    );
+    // sanity: a corner pixel is cut (background), the centre is filled — so the
+    // test isn't vacuously comparing two all-background images.
+    assert_eq!(gpu.pixel(6, 8), bg, "top-left corner is rounded away");
+    assert_eq!(gpu.pixel(30, 23), [70, 130, 210, 255], "centre is filled");
+}

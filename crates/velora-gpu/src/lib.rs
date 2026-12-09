@@ -13,12 +13,32 @@
 use std::borrow::Cow;
 use velora_engine::{text_pixels, Color, DrawCmd, Pixmap, Rect};
 
-/// One instance uploaded to the GPU: a pixel-space rect + an rgba color.
+/// One instance uploaded to the GPU: a pixel-space quad rect + an rgba color,
+/// plus an optional SDF shape so the fragment shader can carve rounded corners
+/// and strokes out of the quad (a hard pixel-center in/out test, matching the
+/// CPU rasterizer's `in_round_rect` exactly — no anti-aliasing — so readback
+/// stays byte-identical).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Inst {
-    rect: [f32; 4], // x0, y0, x1, y1
-    color: [f32; 4],
+    rect: [f32; 4],  // quad draw bounds x0, y0, x1, y1 (clip-clamped)
+    color: [f32; 4], // rgba 0..1
+    // kind (0 = plain quad, 1 = rounded fill, 2 = border ring), radius, stroke
+    // width, unused. kind 0 skips the SDF test entirely.
+    shape: [f32; 4],
+    srect: [f32; 4], // full (unclamped) shape rect x, y, w, h for the SDF test
+}
+
+impl Inst {
+    /// A plain filled quad (no SDF carving).
+    fn plain(rect: [f32; 4], color: [f32; 4]) -> Self {
+        Inst {
+            rect,
+            color,
+            shape: [0.0; 4],
+            srect: [0.0; 4],
+        }
+    }
 }
 
 /// Integer pixel bounds for a rect, byte-identical to `velora_engine`'s
@@ -63,10 +83,7 @@ fn col(c: Color) -> [f32; 4] {
 /// Build the instance list: the background as a full-canvas quad, then one quad
 /// per draw command (text uses the same muted placeholder as the CPU path).
 fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
-    let mut v = vec![Inst {
-        rect: [0.0, 0.0, w as f32, h as f32],
-        color: col(bg),
-    }];
+    let mut v = vec![Inst::plain([0.0, 0.0, w as f32, h as f32], col(bg))];
     // Clip stack mirroring the CPU rasterizer: solid quads only, so clamping
     // each quad's bounds to the active clip rect clips the fill byte-for-byte —
     // no scissor pass needed.
@@ -84,6 +101,7 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
     // 2×3 per-instance transform applied to the quad's vertices in the shader.
     let mut tstack: Vec<[f32; 6]> = Vec::new();
     let mut cur = [1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let ident = |cur: &[f32; 6]| *cur == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
     // map a quad to its transformed axis-aligned bounds (identity = unchanged)
     let tf = |cur: &[f32; 6], x: f32, y: f32, qw: f32, qh: f32| -> (f32, f32, f32, f32) {
         if *cur == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
@@ -110,40 +128,59 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
         match cmd {
             DrawCmd::Fill { rect, color } => {
                 let (x, y, qw, qh) = tf(&cur, rect.x, rect.y, rect.w, rect.h);
-                v.push(Inst {
-                    rect: bounds(x, y, qw, qh, w, h, clip),
-                    color: col(*color),
-                })
+                v.push(Inst::plain(bounds(x, y, qw, qh, w, h, clip), col(*color)))
             }
-            // shortcut: this instanced-quad backend paints sharp rectangles, so
-            // rounded corners and borders are approximated as full/edge quads;
-            // it is NOT byte-exact with the CPU rasterizer for these (the
-            // matches_software parity test only uses plain Fill/Text/clip).
-            // upgrade: an SDF fragment shader for true rounded corners + strokes.
-            DrawCmd::RoundedFill { rect, color, .. } => {
-                let (x, y, qw, qh) = tf(&cur, rect.x, rect.y, rect.w, rect.h);
-                v.push(Inst {
-                    rect: bounds(x, y, qw, qh, w, h, clip),
-                    color: col(*color),
-                })
+            // True rounded fill under an identity transform: one quad over the
+            // rect, with the fragment shader discarding pixels whose centre falls
+            // outside the rounded shape (same `in_round_rect` test as the CPU, so
+            // byte-exact). Under an active transform the SDF would be screen-space
+            // and wouldn't match a rotated local shape, so fall back to the sharp
+            // full-quad approximation there (shortcut; upgrade: transform the SDF).
+            DrawCmd::RoundedFill {
+                rect,
+                color,
+                radius,
+            } => {
+                if ident(&cur) {
+                    v.push(Inst {
+                        rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h, clip),
+                        color: col(*color),
+                        shape: [1.0, *radius, 0.0, 0.0],
+                        srect: [rect.x, rect.y, rect.w, rect.h],
+                    });
+                } else {
+                    let (x, y, qw, qh) = tf(&cur, rect.x, rect.y, rect.w, rect.h);
+                    v.push(Inst::plain(bounds(x, y, qw, qh, w, h, clip), col(*color)));
+                }
             }
             DrawCmd::Border {
-                rect, color, width, ..
+                rect,
+                color,
+                width,
+                radius,
             } => {
                 let c = col(*color);
                 let bw = width.max(0.0);
-                // four edge quads: top, bottom, left, right
-                for (ex, ey, ew, eh) in [
-                    (rect.x, rect.y, rect.w, bw),
-                    (rect.x, rect.y + rect.h - bw, rect.w, bw),
-                    (rect.x, rect.y, bw, rect.h),
-                    (rect.x + rect.w - bw, rect.y, bw, rect.h),
-                ] {
-                    let (x, y, qw, qh) = tf(&cur, ex, ey, ew, eh);
+                if ident(&cur) {
+                    // one quad over the outer rect; the fragment keeps only the
+                    // ring (inside the outer rounded rect, outside the inner one).
                     v.push(Inst {
-                        rect: bounds(x, y, qw, qh, w, h, clip),
+                        rect: bounds(rect.x, rect.y, rect.w, rect.h, w, h, clip),
                         color: c,
+                        shape: [2.0, *radius, bw, 0.0],
+                        srect: [rect.x, rect.y, rect.w, rect.h],
                     });
+                } else {
+                    // shortcut: four sharp edge quads (top, bottom, left, right).
+                    for (ex, ey, ew, eh) in [
+                        (rect.x, rect.y, rect.w, bw),
+                        (rect.x, rect.y + rect.h - bw, rect.w, bw),
+                        (rect.x, rect.y, bw, rect.h),
+                        (rect.x + rect.w - bw, rect.y, bw, rect.h),
+                    ] {
+                        let (x, y, qw, qh) = tf(&cur, ex, ey, ew, eh);
+                        v.push(Inst::plain(bounds(x, y, qw, qh, w, h, clip), c));
+                    }
                 }
             }
             DrawCmd::Text {
@@ -159,10 +196,7 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
                 let c = col(color.unwrap_or([200, 200, 210, 255]));
                 for p in text_pixels(content, *x, *y, *tw, *th) {
                     let (qx, qy, qw, qh) = tf(&cur, p.x, p.y, p.w, p.h);
-                    v.push(Inst {
-                        rect: bounds(qx, qy, qw, qh, w, h, clip),
-                        color: c,
-                    });
+                    v.push(Inst::plain(bounds(qx, qy, qw, qh, w, h, clip), c));
                 }
             }
             // shortcut: no texture-upload path yet, so an image is drawn as a
@@ -178,10 +212,10 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
             } => {
                 let s = if *scale > 0.0 { *scale } else { 1.0 };
                 let (qx, qy, qw, qh) = tf(&cur, *x, *y, *iw as f32 * s, *ih as f32 * s);
-                v.push(Inst {
-                    rect: bounds(qx, qy, qw, qh, w, h, clip),
-                    color: col([180, 180, 190, 255]),
-                })
+                v.push(Inst::plain(
+                    bounds(qx, qy, qw, qh, w, h, clip),
+                    col([180, 180, 190, 255]),
+                ))
             }
             DrawCmd::PushClip { rect } => clips.push(intersect(clip, *rect)),
             DrawCmd::PushTransform { m } => {
@@ -406,6 +440,16 @@ fn make_pipeline(
                         format: wgpu::VertexFormat::Float32x4,
                         offset: 16,
                         shader_location: 1,
+                    },
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x4,
+                        offset: 32,
+                        shader_location: 2,
+                    },
+                    wgpu::VertexAttribute {
+                        format: wgpu::VertexFormat::Float32x4,
+                        offset: 48,
+                        shader_location: 3,
                     },
                 ],
             })],
