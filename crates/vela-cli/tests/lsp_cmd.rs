@@ -83,9 +83,9 @@ fn lsp_initializes_and_publishes_diagnostics() {
     let status = child.wait().unwrap();
     assert!(status.success());
 
-    // initialize result with the sync capability
+    // initialize result with the (incremental) sync capability
     assert!(
-        out.contains("\"id\":1") && out.contains("\"textDocumentSync\":1"),
+        out.contains("\"id\":1") && out.contains("\"textDocumentSync\":2"),
         "missing initialize result:\n{out}"
     );
     // publishDiagnostics carrying the self-binding warning for our uri
@@ -125,4 +125,60 @@ fn lsp_initializes_and_publishes_diagnostics() {
     assert!(out.contains("\"id\":2"), "no shutdown reply:\n{out}");
     // framing present
     assert!(out.contains("Content-Length:"), "unframed:\n{out}");
+}
+
+/// Incremental sync (textDocumentSync: 2): a `didChange` with a `range` edits the
+/// stored text in place. Open a clean file, then replace the `1` in `let x = 1`
+/// with `x` to form a self-binding — the republished diagnostics must carry it,
+/// which can only happen if the ranged edit was applied to the right span.
+#[test]
+fn lsp_incremental_didchange_applies_ranged_edit() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vela"))
+        .arg("lsp")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("spawn vela lsp");
+
+    // clean on open: `let x = 1` (no self-binding)
+    let src = "fn main() {\n  let x = 1\n  print(x)\n}\n";
+    let mut input = String::new();
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "method": "textDocument/didOpen",
+        "params": { "textDocument": { "uri": "file:///m.vl", "text": src } }
+    })));
+    // replace the `1` at line 1, chars 10..11 with `x` → `let x = x`
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "method": "textDocument/didChange",
+        "params": {
+            "textDocument": { "uri": "file:///m.vl" },
+            "contentChanges": [{
+                "range": {
+                    "start": { "line": 1, "character": 10 },
+                    "end": { "line": 1, "character": 11 }
+                },
+                "text": "x"
+            }]
+        }
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 2, "method": "shutdown"
+    })));
+    input.push_str(&frame(&serde_json::json!({
+        "jsonrpc": "2.0", "method": "exit"
+    })));
+
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let mut out = String::new();
+    child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+    assert!(child.wait().unwrap().success());
+
+    // the ranged edit turned `1` into `x`, so re-linting finds the self-binding
+    assert!(
+        out.contains("\"rule\":\"self-binding\""),
+        "incremental edit not applied (no self-binding after edit):\n{out}"
+    );
 }

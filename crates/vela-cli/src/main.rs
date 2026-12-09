@@ -1236,6 +1236,21 @@ fn diagnostics_json(src: &str) -> String {
 /// Byte offset for a 0-based LSP (line, character) position.
 /// shortcut: counts chars, not UTF-16 units — correct for ASCII/BMP source;
 /// upgrade if astral-plane chars in source need exact editor columns.
+/// Byte offset of an LSP range endpoint (`"start"`/`"end"`) within `doc`, via
+/// `offset_at`. Missing fields default to line 0, character 0.
+fn lsp_range_offset(doc: &str, range: &serde_json::Value, key: &str) -> usize {
+    let p = range.get(key);
+    let line = p
+        .and_then(|p| p.get("line"))
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as usize;
+    let chr = p
+        .and_then(|p| p.get("character"))
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as usize;
+    offset_at(doc, line, chr)
+}
+
 fn offset_at(src: &str, line: usize, character: usize) -> usize {
     // Start byte of the target line.
     let mut line_start = 0usize;
@@ -1375,9 +1390,10 @@ fn lsp_publish(uri: &str, src: &str) {
 
 /// `vela lsp`: a minimal Language Server over stdio (JSON-RPC, `Content-Length`
 /// framing). Handles `initialize`/`shutdown`/`exit`, republishes the lint
-/// diagnostics on `didOpen`/`didChange`/`didClose` (full text sync), and
-/// answers `documentSymbol`, `hover`, `completion` and `definition` from the
-/// open-document store.
+/// diagnostics on `didOpen`/`didChange`/`didClose` (incremental sync —
+/// `textDocumentSync: 2` — applying each ranged change, or a whole-text change
+/// when a change omits its range), and answers `documentSymbol`, `hover`,
+/// `completion` and `definition` from the open-document store.
 fn lsp() -> ExitCode {
     use std::io::{BufRead, Read};
     let stdin = std::io::stdin();
@@ -1416,7 +1432,7 @@ fn lsp() -> ExitCode {
         let id = msg.get("id").cloned().unwrap_or(serde_json::Value::Null);
         match method {
             "initialize" => lsp_send(&format!(
-                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"capabilities\":{{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"completionProvider\":{{}},\"definitionProvider\":true}}}}}}"
+                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"capabilities\":{{\"textDocumentSync\":2,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"completionProvider\":{{}},\"definitionProvider\":true}}}}}}"
             )),
             "textDocument/didOpen" => {
                 let td = msg.get("params").and_then(|p| p.get("textDocument"));
@@ -1434,16 +1450,33 @@ fn lsp() -> ExitCode {
                     .and_then(|p| p.get("textDocument"))
                     .and_then(|t| t.get("uri"))
                     .and_then(|u| u.as_str());
-                // Full sync: the last content change carries the whole text.
-                let text = params
-                    .and_then(|p| p.get("contentChanges"))
-                    .and_then(|c| c.as_array())
-                    .and_then(|a| a.last())
-                    .and_then(|c| c.get("text"))
-                    .and_then(|t| t.as_str());
-                if let (Some(uri), Some(text)) = (uri, text) {
-                    docs.insert(uri.to_string(), text.to_string());
-                    lsp_publish(uri, text);
+                // Incremental sync (textDocumentSync: 2): apply each change to the
+                // stored text in order. A change with a `range` edits that span; a
+                // change without one replaces the whole document (full sync is a
+                // valid subset). Positions reuse `offset_at` (byte offsets; UTF-16
+                // columns are treated as char columns — exact for ASCII/BMP).
+                if let Some(uri) = uri {
+                    let mut doc = docs.get(uri).cloned().unwrap_or_default();
+                    if let Some(changes) = params
+                        .and_then(|p| p.get("contentChanges"))
+                        .and_then(|c| c.as_array())
+                    {
+                        for ch in changes {
+                            let text = ch.get("text").and_then(|t| t.as_str()).unwrap_or("");
+                            match ch.get("range") {
+                                Some(r) => {
+                                    let start = lsp_range_offset(&doc, r, "start");
+                                    let end = lsp_range_offset(&doc, r, "end");
+                                    if start <= end && end <= doc.len() {
+                                        doc.replace_range(start..end, text);
+                                    }
+                                }
+                                None => doc = text.to_string(),
+                            }
+                        }
+                    }
+                    docs.insert(uri.to_string(), doc.clone());
+                    lsp_publish(uri, &doc);
                 }
             }
             "textDocument/didClose" => {
