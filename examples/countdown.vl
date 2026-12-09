@@ -1,0 +1,46 @@
+// countdown.vl — a countdown timer, in pure Vela. The remaining seconds split
+// into days / hours / minutes / seconds, each a big number tile over a label,
+// joined by colons. Pure render — feed it a decreasing seconds value per frame.
+
+use uitheme
+
+// Two-digit zero-pad for n in [0, 99].
+fn cd_pad(n) {
+  if n < 10 { join(["0", to_str(n)], "") } else { to_str(n) }
+}
+
+// One unit tile: a big `value` box over a small `label`.
+fn cd_cell(value, label) {
+  { "type": "col", "w": 72, "gap": 8, "cross": "center",
+    "children": [
+      { "type": "col", "w": 72, "h": 72, "radius": 14, "main": "center", "cross": "center",
+        "color": color_token("surface_hi"),
+        "children": [ { "type": "text", "color": color_token("text"), "content": value, "w": 56, "h": 38 } ] },
+      { "type": "text", "color": hex_color("#8a93b2"), "content": label, "w": 72, "h": 16 }
+    ] }
+}
+
+// A ":" separator sized to the number tiles.
+fn cd_sep() {
+  { "type": "col", "w": 10, "h": 72, "main": "center", "cross": "center",
+    "children": [ { "type": "text", "color": hex_color("#8a93b2"), "content": ":", "w": 10, "h": 34 } ] }
+}
+
+// A countdown over `total_secs` remaining, as d : h : m : s tiles.
+fn countdown(total_secs) {
+  let t = if total_secs < 0 { 0 } else { total_secs }
+  let s = t - (t / 60) * 60
+  let m = (t / 60) - (t / 3600) * 60
+  let h = (t / 3600) - (t / 86400) * 24
+  let d = t / 86400
+  { "type": "row", "gap": 10, "cross": "start",
+    "children": [
+      cd_cell(cd_pad(d), "days"),
+      cd_sep(),
+      cd_cell(cd_pad(h), "hrs"),
+      cd_sep(),
+      cd_cell(cd_pad(m), "min"),
+      cd_sep(),
+      cd_cell(cd_pad(s), "sec")
+    ] }
+}

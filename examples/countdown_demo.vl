@@ -1,0 +1,23 @@
+// A countdown demo: a d:h:m:s timer ticking down once per second from a fixed
+// start (driven by frame() / 60). Built on countdown.vl + uitheme.vl. Reactive.
+//   vela build --target web examples/countdown_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use countdown
+
+fn main() {
+  set_theme(dark_theme())
+
+  let start = 2 * 86400 + 7 * 3600 + 42 * 60 + 15
+  let elapsed = frame() / 60
+  let left = start - elapsed
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 28, "color": color_token("bg"), "w": 520, "h": 300, "main": "center", "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Launch in", "w": 360, "h": 32 },
+      countdown(left)
+    ]
+  }
+  scene
+}
