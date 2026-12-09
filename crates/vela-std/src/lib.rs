@@ -1090,7 +1090,16 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
             };
             // optional "wrap": true word-wraps content within w into lines
             let wrap = matches!(map_field(v, "wrap"), Some(Value::Bool(true)));
-            Ok(Node::text_full(content, w, h, color, wrap))
+            // optional "align": "center" | "end" (default left/"start")
+            let align = match map_field(v, "align") {
+                Some(Value::Str(s)) => match s.as_str() {
+                    "center" => velora_engine::Align::Center,
+                    "end" | "right" => velora_engine::Align::End,
+                    _ => velora_engine::Align::Start,
+                },
+                _ => velora_engine::Align::Start,
+            };
+            Ok(Node::text_full(content, w, h, color, wrap, align))
         }
         "image" => {
             let w = as_f32(&map_field(v, "w").ok_or("image node needs \"w\"")?)? as u32;

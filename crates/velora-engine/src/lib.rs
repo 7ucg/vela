@@ -110,14 +110,17 @@ pub enum Node {
     /// A text leaf. `w` is the box width, `h` the font/line size. When `wrap`
     /// is set, `w` is a max width: the engine word-wraps `content` into lines
     /// ≤ `w` (metric below), grows `h` per line, and emits one line each — so
-    /// paragraphs reflow instead of clipping. `color` is the glyph color;
-    /// `None` lets the backend use its default.
+    /// paragraphs reflow instead of clipping. `align` positions each line within
+    /// `w` (Start = left, the default; Center; End = right) by shifting the
+    /// emitted draw command — backends stay left-drawing. `color` is the glyph
+    /// color; `None` lets the backend use its default.
     Text {
         content: String,
         w: f32,
         h: f32,
         color: Option<Color>,
         wrap: bool,
+        align: Align,
     },
     /// A raw-RGBA image leaf, `w*h` pixels (`rgba.len() == w*h*4`), blitted 1:1.
     Image { w: u32, h: u32, rgba: Vec<u8> },
@@ -131,6 +134,7 @@ impl Node {
             h,
             color: None,
             wrap: false,
+            align: Align::Start,
         }
     }
     /// A text leaf with an explicit glyph color.
@@ -141,15 +145,17 @@ impl Node {
             h,
             color: Some(color),
             wrap: false,
+            align: Align::Start,
         }
     }
-    /// A text leaf with an explicit color and wrap flag (the general form).
+    /// A text leaf with an explicit color, wrap flag and alignment (general form).
     pub fn text_full(
         content: impl Into<String>,
         w: f32,
         h: f32,
         color: Option<Color>,
         wrap: bool,
+        align: Align,
     ) -> Node {
         Node::Text {
             content: content.into(),
@@ -157,6 +163,7 @@ impl Node {
             h,
             color,
             wrap,
+            align,
         }
     }
     pub fn image(w: u32, h: u32, rgba: Vec<u8>) -> Node {
@@ -571,25 +578,33 @@ fn place(
             h,
             color,
             wrap,
+            align,
         } => {
-            if *wrap {
-                for (i, line) in wrap_lines(content, *h, *w).iter().enumerate() {
-                    out.push(DrawCmd::Text {
-                        x,
-                        y: y + i as f32 * *h,
-                        w: *w,
-                        h: *h,
-                        content: line.clone(),
-                        color: *color,
-                    });
-                }
+            let lines: Vec<String> = if *wrap {
+                wrap_lines(content, *h, *w)
             } else {
+                vec![content.clone()]
+            };
+            for (i, line) in lines.iter().enumerate() {
+                // position the line within the w box; Start keeps the full-box
+                // width (unchanged), Center/End shift x and tighten to the line.
+                let (lx, lw) = match *align {
+                    Align::Center => {
+                        let tw = line_px(line, *h).min(*w);
+                        (x + (*w - tw) / 2.0, tw)
+                    }
+                    Align::End => {
+                        let tw = line_px(line, *h).min(*w);
+                        (x + (*w - tw), tw)
+                    }
+                    _ => (x, *w),
+                };
                 out.push(DrawCmd::Text {
-                    x,
-                    y,
-                    w: *w,
+                    x: lx,
+                    y: y + i as f32 * *h,
+                    w: lw,
                     h: *h,
-                    content: content.clone(),
+                    content: line.clone(),
                     color: *color,
                 });
             }
@@ -1479,7 +1494,14 @@ mod tests {
     #[test]
     fn wrapped_text_measures_taller_and_emits_a_line_each() {
         let fp = 10.0;
-        let n = Node::text_full("one two three four five", 60.0, fp, None, true);
+        let n = Node::text_full(
+            "one two three four five",
+            60.0,
+            fp,
+            None,
+            true,
+            Align::Start,
+        );
         let lines = wrap_lines("one two three four five", fp, 60.0).len() as f32;
         assert_eq!(measure(&n).h, fp * lines);
         assert_eq!(measure(&n).w, 60.0);
@@ -1499,6 +1521,40 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn text_align_center_and_end_shift_x_and_tighten_width() {
+        let fp = 10.0; // 0.6 advance => "abc" is 18px wide in a 100px box
+        if let DrawCmd::Text { x, w, .. } = layout(&Node::text_full(
+            "abc",
+            100.0,
+            fp,
+            None,
+            false,
+            Align::Center,
+        ))[0]
+        {
+            assert!((x - 41.0).abs() < 0.5, "center x = {x} (want 41)");
+            assert!((w - 18.0).abs() < 0.5, "center w = {w} (want 18)");
+        } else {
+            panic!("expected a Text cmd");
+        }
+        if let DrawCmd::Text { x, w, .. } =
+            layout(&Node::text_full("abc", 100.0, fp, None, false, Align::End))[0]
+        {
+            assert!((x - 82.0).abs() < 0.5, "end x = {x} (want 82)");
+            assert!((w - 18.0).abs() < 0.5);
+        } else {
+            panic!("expected a Text cmd");
+        }
+        // Start (default) is unchanged: left edge, full box width
+        if let DrawCmd::Text { x, w, .. } = layout(&Node::text("abc", 100.0, fp))[0] {
+            assert_eq!(x, 0.0);
+            assert_eq!(w, 100.0);
+        } else {
+            panic!("expected a Text cmd");
+        }
     }
 
     #[test]
