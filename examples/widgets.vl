@@ -80,7 +80,7 @@ fn button(id, label, w, h) {
   {
     "type": "col", "id": id, "w": w, "h": h, "pad": p, "radius": token("radius"),
     "color": hex_color(c),
-    "children": [ { "type": "text", "color": color_token("text"), "content": label, "w": w - 2 * p, "h": h - 2 * p } ]
+    "children": [ { "type": "text", "color": color_token("text"), "content": label, "w": w - 2 * p, "h": h - 2 * p, "align": "center" } ]
   }
 }
 

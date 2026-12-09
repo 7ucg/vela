@@ -15,8 +15,8 @@ fn pc_avatar(initials, tint, size) {
 fn pc_stat(value, label, cw) {
   { "type": "col", "w": cw, "gap": 3, "cross": "center",
     "children": [
-      { "type": "text", "color": color_token("text"), "content": value, "w": cw, "h": 24 },
-      { "type": "text", "color": hex_color(token("line")), "content": label, "w": cw, "h": 18 }
+      { "type": "text", "color": color_token("text"), "content": value, "w": cw, "h": 24, "align": "center" },
+      { "type": "text", "color": hex_color(token("line")), "content": label, "w": cw, "h": 18, "align": "center" }
     ] }
 }
 
