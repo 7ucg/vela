@@ -8,16 +8,12 @@ use testimonial
 fn main() {
   set_theme(dark_theme())
 
-  let lines = [
-    "Vela let us ship a whole",
-    "design system as data.",
-    "The render pipeline works."
-  ]
+  let quote = "Vela let us ship a whole design system as plain data, and the render pipeline just works across every target."
 
   let scene = {
-    "type": "col", "pad": 40, "color": color_token("bg"), "w": 500, "h": 380, "main": "center", "cross": "center",
+    "type": "col", "pad": 40, "color": color_token("bg"), "w": 500, "h": 420, "main": "center", "cross": "center",
     "children": [
-      testimonial(lines, "Maria Jensen", "Lead Engineer, Northwind", "MJ", "#8b5cf6", 5, 420)
+      testimonial(quote, "Maria Jensen", "Lead Engineer, Northwind", "MJ", "#8b5cf6", 5, 420)
     ]
   }
   scene

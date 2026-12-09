@@ -1,5 +1,5 @@
 // testimonial.vl — a review / testimonial card, in pure Vela. A star rating, the
-// quote (as pre-wrapped lines, since text is single-line), and a footer with a
+// quote (one string, word-wrapped by the engine via "wrap"), and a footer with a
 // round avatar, the author's name and their role. Pure render — no state.
 
 use uitheme
@@ -15,15 +15,13 @@ fn testi_stars(n) {
   { "type": "text", "color": hex_color("#f5b014"), "content": s, "w": 130, "h": 22 }
 }
 
-// A testimonial `w` wide. `lines` is the quote split into display lines; `tint`
-// colours the avatar circle holding `initials`.
-fn testimonial(lines, name, role, initials, tint, stars, w) {
-  let body = [ testi_stars(stars) ]
-  let i = 0
-  while i < len(lines) {
-    push(body, { "type": "text", "color": color_token("text"), "content": lines[i], "w": w - 48, "h": 22 })
-    i = i + 1
-  }
+// A testimonial `w` wide. `quote` is a single string the engine wraps to width;
+// `tint` colours the avatar circle holding `initials`.
+fn testimonial(quote, name, role, initials, tint, stars, w) {
+  let body = [
+    testi_stars(stars),
+    { "type": "text", "color": color_token("text"), "content": quote, "w": w - 48, "h": 22, "wrap": true }
+  ]
   push(body, { "type": "row", "gap": 12, "cross": "center",
     "children": [
       { "type": "row", "w": 44, "h": 44, "radius": 22, "main": "center", "cross": "center", "color": hex_color(tint),
