@@ -890,6 +890,7 @@ pub const RULES: &[&str] = &[
     "empty-block",
     "shadowed-let",
     "unreachable-match-arm",
+    "self-assignment",
 ];
 
 /// A one-line description of a lint rule slug, for `vela lint --explain <rule>`.
@@ -905,6 +906,7 @@ pub fn explain(rule: &str) -> Option<&'static str> {
         "empty-block" => "an empty `if`/`else`/`while`/`for` body",
         "shadowed-let" => "a `let` that hides a name from an enclosing scope or a parameter",
         "unreachable-match-arm" => "a match arm following an unguarded catch-all `_` arm",
+        "self-assignment" => "assigning a place to itself (`x = x` / `p.f = p.f`) has no effect",
         _ => return None,
     })
 }
@@ -931,6 +933,7 @@ pub struct Lint {
 ///   * **constant-condition** — `if true` / `if false` (a constant branch).
 ///   * **empty-block** — an empty `if`/`else`/`while`/`for` body (does nothing).
 ///   * **unreachable-match-arm** — an arm after an unguarded catch-all `_` arm.
+///   * **self-assignment** — `x = x` / `p.f = p.f` / `xs[i] = xs[i]` (a no-op).
 pub fn lints(program: &Program) -> Vec<Lint> {
     let mut sc = Scan::default();
     for item in &program.items {
@@ -1257,7 +1260,23 @@ fn scan_expr(e: &Expr, sc: &mut Scan) {
             scan_expr(base, sc);
             scan_expr(index, sc);
         }
-        Expr::Assign { target, value, .. } => {
+        Expr::Assign {
+            target,
+            value,
+            span,
+        } => {
+            // `x = x` / `p.f = p.f` / `xs[i] = xs[i]`: assigning a place to
+            // itself is a no-op. Only flagged when both sides are the identical
+            // pure place (ident, or field/index chains with literal/ident
+            // indices), so a side-effecting index like `xs[f()] = xs[f()]` is
+            // left alone.
+            if same_place(target, value) {
+                sc.dead.push(Lint {
+                    span: *span,
+                    rule: "self-assignment",
+                    msg: "assignment of a place to itself has no effect".to_string(),
+                });
+            }
             scan_expr(target, sc);
             scan_expr(value, sc);
         }
@@ -1355,6 +1374,49 @@ fn scan_expr(e: &Expr, sc: &mut Scan) {
 /// A block with no statements and no trailing expression — it does nothing.
 fn is_empty_block(b: &Block) -> bool {
     b.stmts.is_empty() && b.tail.is_none()
+}
+
+/// Do two expressions denote the *same pure place*? True only for the identical
+/// ident, or field/index chains built over one — with each index itself a pure,
+/// equal literal or ident. Conservative on purpose: anything else (a call, an
+/// arithmetic index) returns false, so a side-effecting assignment is never
+/// mistaken for a no-op.
+fn same_place(a: &Expr, b: &Expr) -> bool {
+    match (a, b) {
+        (Expr::Ident(x, _), Expr::Ident(y, _)) => x == y,
+        (
+            Expr::Field {
+                base: ba, name: na, ..
+            },
+            Expr::Field {
+                base: bb, name: nb, ..
+            },
+        ) => na == nb && same_place(ba, bb),
+        (
+            Expr::Index {
+                base: ba,
+                index: ia,
+                ..
+            },
+            Expr::Index {
+                base: bb,
+                index: ib,
+                ..
+            },
+        ) => same_place(ba, bb) && pure_index_eq(ia, ib),
+        _ => false,
+    }
+}
+
+/// Two index expressions that are equal and free of side effects (literals or a
+/// bare ident), so reading then writing the same index is a genuine no-op.
+fn pure_index_eq(a: &Expr, b: &Expr) -> bool {
+    match (a, b) {
+        (Expr::Int(x, _), Expr::Int(y, _)) => x == y,
+        (Expr::Str(x, _), Expr::Str(y, _)) => x == y,
+        (Expr::Ident(x, _), Expr::Ident(y, _)) => x == y,
+        _ => false,
+    }
 }
 
 /// A map key that is a compile-time constant (so duplicates can be detected),
@@ -1612,6 +1674,35 @@ mod tests {
     fn lints_distinct_map_keys_are_fine() {
         let p = parse("fn f() {\n  let m = { \"a\": 1, \"b\": 2 }\n  m\n}");
         assert!(lints(&p).is_empty());
+    }
+
+    #[test]
+    fn lints_flag_self_assignment() {
+        // bare ident
+        let id = parse("fn f(x) {\n  x = x\n  x\n}");
+        let ls = lints(&id);
+        assert_eq!(ls.len(), 1, "got {ls:?}");
+        assert_eq!(ls[0].rule, "self-assignment");
+        // field place
+        let fld = parse("fn f(p) {\n  p.a = p.a\n  p\n}");
+        assert_eq!(lints(&fld).len(), 1);
+        // index place with a literal index
+        let idx = parse("fn f(xs) {\n  xs[0] = xs[0]\n  xs\n}");
+        assert_eq!(lints(&idx).len(), 1);
+    }
+
+    #[test]
+    fn lints_real_assignment_is_not_self_assignment() {
+        // different rhs, different field, different index, and a call index
+        // (side-effecting) must all stay clean.
+        let p = parse(
+            "fn f(x, y, p, xs) {\n  x = y\n  p.a = p.b\n  xs[0] = xs[1]\n  xs[g()] = xs[g()]\n  x\n}\nfn g() { 0 }",
+        );
+        assert!(
+            lints(&p).iter().all(|l| l.rule != "self-assignment"),
+            "got {:?}",
+            lints(&p)
+        );
     }
 
     #[test]
