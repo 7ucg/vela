@@ -43,6 +43,32 @@ fn user_route(path) {
   }
 }
 
+// --- navigation history: a stack of visited route names ---
+
+// The route on top of the history (the current screen); "home" if empty.
+fn current(hist) {
+  match last(hist) {
+    Some(name) => name,
+    None => "home",
+  }
+}
+
+// Push a route onto the history and return it (forward navigation).
+fn go(hist, name) {
+  push(hist, name)
+  hist
+}
+
+// Pop the current route, returning the shortened history — a no-op at the root,
+// so `back` can never empty the stack.
+fn back(hist) {
+  if len(hist) > 1 {
+    slice(hist, 0, len(hist) - 1)
+  } else {
+    hist
+  }
+}
+
 fn main() {
   let rs = routes()
   let gs = guards()
@@ -52,4 +78,13 @@ fn main() {
   print(navigate(rs, gs, "missing"))
   print(user_route("user/42"))
   print(user_route("ghost/7"))
+
+  // history: navigate forward, then back — `current` tracks the top of stack
+  let hist = ["home"]
+  let hist = go(hist, "about")
+  let hist = go(hist, "settings")
+  print("at " + current(hist))
+  let hist = back(hist)
+  print("back to " + current(hist))
+  print("view: " + navigate(rs, gs, current(hist)))
 }

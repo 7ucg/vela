@@ -541,10 +541,13 @@ fn sdk_components_build_scene() {
 #[test]
 fn sdk_router_navigates() {
     // routes resolve to views; a guarded route redirects; an unknown name 404s;
-    // a parametrized "user/:id" route extracts its id (and 404s when it doesn't match).
+    // a parametrized "user/:id" route extracts its id (and 404s when it doesn't
+    // match); then a history stack navigates forward and `back` returns to the
+    // previous route.
     assert_eq!(
         run("router.vl"),
-        "Home view\nAbout view\nredirect: login\n404: missing\nUser 42\n404: ghost/7\n"
+        "Home view\nAbout view\nredirect: login\n404: missing\nUser 42\n404: ghost/7\n\
+         at settings\nback to about\nview: About view\n"
     );
 }
 
