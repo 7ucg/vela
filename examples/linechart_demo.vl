@@ -1,0 +1,24 @@
+// A line-chart demo: a weekly metric with gridlines and y-axis labels. Built on
+// linechart.vl + uitheme.vl.
+//   vela build --target web examples/linechart_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use linechart
+
+fn main() {
+  set_theme(dark_theme())
+
+  let values = [32, 48, 41, 60, 55, 72, 68, 85, 79, 94]
+
+  let scene = {
+    "type": "col", "pad": 32, "gap": 18, "color": color_token("bg"), "w": 520, "h": 360,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Active users", "w": 440, "h": 30 },
+      { "type": "col", "w": 456, "pad": 20, "radius": 14, "color": color_token("surface"), "border": token("border"),
+        "children": [
+          line_chart(values, 416, 220, hex_color("#5a7cff"), 4)
+        ] }
+    ]
+  }
+  scene
+}

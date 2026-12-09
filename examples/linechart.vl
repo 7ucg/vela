@@ -1,0 +1,83 @@
+// linechart.vl — a line chart with gridlines and y-axis labels, in pure Vela.
+// Horizontal gridlines with value labels on the left; the series is drawn as
+// rotated segments (atan2 + sqrt, like sparkline) in the plot area, with a dot
+// on each point. Pure render — no state.
+
+use uitheme
+
+// A line chart of `values` in a `w`x`h` box, stroked in `col` ([r,g,b,a]).
+// `rows` horizontal gridlines label the value axis.
+fn line_chart(values, w, h, col, rows) {
+  let n = len(values)
+  let gutter = 42          // left space for y labels
+  let base = 16            // bottom space
+  let toppad = 10.0        // headroom so the top gridline/label isn't clipped
+  let pw = to_float(w - gutter)
+  let ph = to_float(h - base) - toppad
+  let gx = to_float(gutter)
+
+  // bounds
+  let lo = values[0]
+  let hi = values[0]
+  let i = 1
+  while i < n {
+    if values[i] < lo { lo = values[i] }
+    if values[i] > hi { hi = values[i] }
+    i = i + 1
+  }
+  let lof = to_float(lo)
+  let span = to_float(hi) - lof
+  let spanf = if span <= 0.0 { 1.0 } else { span }
+
+  let kids = []
+
+  // gridlines + y-axis labels (top = hi, bottom = lo)
+  let r = 0
+  while r <= rows {
+    let t = to_float(r) / to_float(rows)
+    let y = toppad + ph * t
+    let val = to_float(hi) - span * t
+    push(kids, { "type": "row", "w": w - gutter, "h": 1, "color": hex_color(token("line")),
+      "offset": [gx, y] })
+    push(kids, { "type": "row", "offset": [0.0, y - 8.0],
+      "children": [ { "type": "text", "color": hex_color("#8a93b2"), "content": to_str(round(val)),
+        "w": gutter - 8, "h": 16, "align": "end" } ] })
+    r = r + 1
+  }
+
+  // point coordinates inside the plot area
+  let stepx = if n > 1 { pw / to_float(n - 1) } else { pw }
+  let px = []
+  let py = []
+  let j = 0
+  while j < n {
+    push(px, gx + to_float(j) * stepx)
+    push(py, toppad + ph - (to_float(values[j]) - lof) / spanf * ph)
+    j = j + 1
+  }
+
+  // line segments
+  let thick = 3.0
+  let k = 0
+  while k < n - 1 {
+    let dx = px[k + 1] - px[k]
+    let dy = py[k + 1] - py[k]
+    let seglen = sqrt(dx * dx + dy * dy)
+    let ang = atan2(dy, dx)
+    push(kids, { "type": "row", "w": seglen, "h": thick, "radius": thick / 2.0, "color": col,
+      "offset": [(px[k] + px[k + 1]) / 2.0 - seglen / 2.0, (py[k] + py[k + 1]) / 2.0 - thick / 2.0],
+      "rotation": ang })
+    k = k + 1
+  }
+
+  // dots on each point
+  let d = 8.0
+  let m = 0
+  while m < n {
+    push(kids, { "type": "row", "w": d, "h": d, "radius": d / 2.0, "color": col,
+      "offset": [px[m] - d / 2.0, py[m] - d / 2.0] })
+    m = m + 1
+  }
+
+  { "type": "stack", "w": w, "h": h, "children": kids }
+}
