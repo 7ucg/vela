@@ -1,0 +1,50 @@
+// A donut-chart demo: a traffic-source breakdown with a legend. Built on
+// donutchart.vl + uitheme.vl.
+//   vela build --target web examples/donutchart_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use donutchart
+
+// One legend entry: a colour swatch, a label and a value.
+fn legend_row(label, value, col) {
+  { "type": "row", "gap": 10, "cross": "center", "h": 22,
+    "children": [
+      { "type": "row", "w": 12, "h": 12, "radius": 3, "color": col },
+      { "type": "text", "color": color_token("text"), "content": label, "w": 92, "h": 16 },
+      { "type": "text", "color": hex_color("#8a93b2"), "content": value, "w": 44, "h": 16, "align": "end" }
+    ] }
+}
+
+fn main() {
+  set_theme(dark_theme())
+
+  let blue  = hex_color("#5a7cff")
+  let green = hex_color("#22c55e")
+  let amber = hex_color("#f59e0b")
+  let pink  = hex_color("#ec4899")
+
+  let values = [42, 28, 18, 12]
+  let colsv  = [blue, green, amber, pink]
+
+  let legend = { "type": "col", "gap": 10,
+    "children": [
+      legend_row("Direct", "42%", blue),
+      legend_row("Search", "28%", green),
+      legend_row("Social", "18%", amber),
+      legend_row("Referral", "12%", pink)
+    ] }
+
+  let scene = {
+    "type": "col", "pad": 32, "gap": 18, "color": color_token("bg"), "w": 520, "h": 320,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Traffic sources", "w": 440, "h": 30 },
+      { "type": "row", "w": 456, "pad": 20, "gap": 28, "radius": 14, "cross": "center",
+        "color": color_token("surface"), "border": token("border"),
+        "children": [
+          donut_chart(values, colsv, 180, 26.0),
+          legend
+        ] }
+    ]
+  }
+  scene
+}

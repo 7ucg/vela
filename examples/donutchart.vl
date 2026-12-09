@@ -1,0 +1,55 @@
+// donutchart.vl — a donut / ring chart, in pure Vela. The scene has no arc
+// primitive, so each slice's arc is drawn as a run of short tangent segments
+// (rounded boxes placed with cos/sin along the ring). Slices are proportional to
+// the values; a hole is left in the middle. Pure render — no state.
+
+use uitheme
+
+// One short ring segment centred on angle `th`, `ring` thick, at radius `rmid`.
+fn donut_seg(c, rmid, th, seglen, ring, col) {
+  let sx = c + cos(th) * rmid
+  let sy = c + sin(th) * rmid
+  let box = { "type": "row", "w": seglen, "h": ring, "radius": ring / 2.0, "color": col,
+    "offset": [sx - seglen / 2.0, sy - ring / 2.0], "rotation": th + pi() / 2.0 }
+  box
+}
+
+// A donut chart `w`x`w`. Each `values[i]` is a slice coloured `cols[i]` ([r,g,b,a]);
+// `ring` sets the band thickness. Slices start at 12 o'clock, clockwise.
+fn donut_chart(values, cols, w, ring) {
+  let n = len(values)
+  let c = to_float(w) / 2.0
+  let rmid = c - ring / 2.0 - 6.0
+  let twopi = 2.0 * pi()
+
+  // total
+  let total = 0.0
+  let t = 0
+  while t < n {
+    total = total + to_float(values[t])
+    t = t + 1
+  }
+  let totf = if total <= 0.0 { 1.0 } else { total }
+
+  // segment chord: a little longer than the arc step so neighbours overlap
+  let step = 0.045
+  let seglen = rmid * step * 1.35
+
+  let kids = []
+  let start = 0.0 - pi() / 2.0
+  let i = 0
+  let a = start
+  while i < n {
+    let sweep = to_float(values[i]) / totf * twopi
+    let end = a + sweep
+    let th = a
+    while th < end {
+      push(kids, donut_seg(c, rmid, th, seglen, ring, cols[i]))
+      th = th + step
+    }
+    a = end
+    i = i + 1
+  }
+
+  { "type": "stack", "w": w, "h": w, "children": kids }
+}
