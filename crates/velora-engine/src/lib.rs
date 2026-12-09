@@ -107,13 +107,17 @@ pub enum Node {
         style: Style,
         children: Vec<Node>,
     },
-    /// A leaf with an intrinsic size (no font shaping yet — size is given).
-    /// `color` is the glyph color; `None` lets the backend use its default.
+    /// A text leaf. `w` is the box width, `h` the font/line size. When `wrap`
+    /// is set, `w` is a max width: the engine word-wraps `content` into lines
+    /// ≤ `w` (metric below), grows `h` per line, and emits one line each — so
+    /// paragraphs reflow instead of clipping. `color` is the glyph color;
+    /// `None` lets the backend use its default.
     Text {
         content: String,
         w: f32,
         h: f32,
         color: Option<Color>,
+        wrap: bool,
     },
     /// A raw-RGBA image leaf, `w*h` pixels (`rgba.len() == w*h*4`), blitted 1:1.
     Image { w: u32, h: u32, rgba: Vec<u8> },
@@ -126,6 +130,7 @@ impl Node {
             w,
             h,
             color: None,
+            wrap: false,
         }
     }
     /// A text leaf with an explicit glyph color.
@@ -135,6 +140,23 @@ impl Node {
             w,
             h,
             color: Some(color),
+            wrap: false,
+        }
+    }
+    /// A text leaf with an explicit color and wrap flag (the general form).
+    pub fn text_full(
+        content: impl Into<String>,
+        w: f32,
+        h: f32,
+        color: Option<Color>,
+        wrap: bool,
+    ) -> Node {
+        Node::Text {
+            content: content.into(),
+            w,
+            h,
+            color,
+            wrap,
         }
     }
     pub fn image(w: u32, h: u32, rgba: Vec<u8>) -> Node {
@@ -266,10 +288,85 @@ pub struct Size {
     pub h: f32,
 }
 
+/// Monospace advance as a fraction of the font pixel size. Matches the web
+/// canvas `ui-monospace` metric (measured at exactly 0.6 em), so the engine's
+/// line-break decisions agree with what the browser actually fits.
+pub const TEXT_ADVANCE: f32 = 0.6;
+
+/// Pixel width of one line `s` at `font_px` (monospace: one advance per char).
+fn line_px(s: &str, font_px: f32) -> f32 {
+    s.chars().count() as f32 * font_px * TEXT_ADVANCE
+}
+
+/// Greedily word-wrap `content` into lines no wider than `max_w` at `font_px`.
+/// Honors existing `\n`, hard-breaks a word longer than a line, and allows a
+/// half-glyph of slack so text that only just fits stays on one line.
+pub fn wrap_lines(content: &str, font_px: f32, max_w: f32) -> Vec<String> {
+    let budget = max_w + font_px * TEXT_ADVANCE * 0.5;
+    let mut out = Vec::new();
+    for para in content.split('\n') {
+        if line_px(para, font_px) <= budget {
+            out.push(para.to_string());
+            continue;
+        }
+        let mut line = String::new();
+        for word in para.split(' ') {
+            // a word too wide for any line: flush, then hard-break by chars
+            if line_px(word, font_px) > budget {
+                if !line.is_empty() {
+                    out.push(std::mem::take(&mut line));
+                }
+                let mut chunk = String::new();
+                for ch in word.chars() {
+                    let mut t = chunk.clone();
+                    t.push(ch);
+                    if line_px(&t, font_px) > budget && !chunk.is_empty() {
+                        out.push(std::mem::take(&mut chunk));
+                    }
+                    chunk.push(ch);
+                }
+                line = chunk;
+                continue;
+            }
+            let cand = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
+            if line_px(&cand, font_px) > budget && !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+                line = word.to_string();
+            } else {
+                line = cand;
+            }
+        }
+        if !line.is_empty() {
+            out.push(line);
+        }
+    }
+    if out.is_empty() {
+        out.push(String::new());
+    }
+    out
+}
+
 /// Intrinsic size of a node (children + gaps + padding, unless pinned).
 pub fn measure(node: &Node) -> Size {
     match node {
-        Node::Text { w, h, .. } => Size { w: *w, h: *h },
+        Node::Text {
+            content,
+            w,
+            h,
+            wrap,
+            ..
+        } => {
+            if *wrap {
+                let n = wrap_lines(content, *h, *w).len().max(1) as f32;
+                Size { w: *w, h: *h * n }
+            } else {
+                Size { w: *w, h: *h }
+            }
+        }
         Node::Image { w, h, .. } => Size {
             w: *w as f32,
             h: *h as f32,
@@ -472,14 +569,30 @@ fn place(
             w,
             h,
             color,
-        } => out.push(DrawCmd::Text {
-            x,
-            y,
-            w: *w,
-            h: *h,
-            content: content.clone(),
-            color: *color,
-        }),
+            wrap,
+        } => {
+            if *wrap {
+                for (i, line) in wrap_lines(content, *h, *w).iter().enumerate() {
+                    out.push(DrawCmd::Text {
+                        x,
+                        y: y + i as f32 * *h,
+                        w: *w,
+                        h: *h,
+                        content: line.clone(),
+                        color: *color,
+                    });
+                }
+            } else {
+                out.push(DrawCmd::Text {
+                    x,
+                    y,
+                    w: *w,
+                    h: *h,
+                    content: content.clone(),
+                    color: *color,
+                });
+            }
+        }
         Node::Image { w, h, rgba } => out.push(DrawCmd::Image {
             x,
             y,
@@ -1336,6 +1449,56 @@ mod tests {
             "lowercase is no longer folded to uppercase"
         );
         assert!(!text_pixels("hello", 0.0, 0.0, 100.0, 14.0).is_empty());
+    }
+
+    #[test]
+    fn wrap_lines_breaks_width_newlines_and_keeps_short_whole() {
+        let fp = 10.0; // 0.6 advance => 6px/char
+                       // fits on one line -> returned unchanged (no regression for fixed labels)
+        assert_eq!(wrap_lines("short", fp, 1000.0), vec!["short".to_string()]);
+        // explicit newlines split into lines
+        assert_eq!(
+            wrap_lines("a\nb", fp, 1000.0),
+            vec!["a".to_string(), "b".to_string()]
+        );
+        // a long sentence wraps into several lines, each within the width budget
+        let budget = 60.0 + fp * TEXT_ADVANCE * 0.5;
+        let ls = wrap_lines("one two three four five", fp, 60.0);
+        assert!(ls.len() >= 2, "expected multiple lines, got {ls:?}");
+        for l in &ls {
+            assert!(line_px(l, fp) <= budget + 0.01, "line too wide: {l:?}");
+        }
+        // words are preserved (no characters dropped)
+        assert_eq!(ls.join(" "), "one two three four five");
+        // a single word longer than the line is hard-broken, not dropped
+        let hb = wrap_lines("aaaaaaaaaaaaaaaa", fp, 30.0);
+        assert!(hb.len() >= 2);
+        assert_eq!(hb.concat(), "aaaaaaaaaaaaaaaa");
+    }
+
+    #[test]
+    fn wrapped_text_measures_taller_and_emits_a_line_each() {
+        let fp = 10.0;
+        let n = Node::text_full("one two three four five", 60.0, fp, None, true);
+        let lines = wrap_lines("one two three four five", fp, 60.0).len() as f32;
+        assert_eq!(measure(&n).h, fp * lines);
+        assert_eq!(measure(&n).w, 60.0);
+        let cmds = layout(&n);
+        let text_cmds = cmds
+            .iter()
+            .filter(|c| matches!(c, DrawCmd::Text { .. }))
+            .count();
+        assert_eq!(text_cmds as f32, lines, "one Text cmd per wrapped line");
+        // an unwrapped node stays a single line at the given size
+        let u = Node::text("one two three four five", 60.0, fp);
+        assert_eq!(measure(&u).h, fp);
+        assert_eq!(
+            layout(&u)
+                .iter()
+                .filter(|c| matches!(c, DrawCmd::Text { .. }))
+                .count(),
+            1
+        );
     }
 
     #[test]

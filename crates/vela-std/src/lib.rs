@@ -1084,10 +1084,13 @@ pub fn scene_to_node(v: &Value) -> Result<velora_engine::Node, String> {
             let w = as_f32(&map_field(v, "w").ok_or("text node needs \"w\"")?)?;
             let h = as_f32(&map_field(v, "h").ok_or("text node needs \"h\"")?)?;
             // optional "color": [r, g, b, a] glyph color
-            match map_field(v, "color") {
-                Some(c) => Ok(Node::text_colored(content, w, h, to_color(&c)?)),
-                None => Ok(Node::text(content, w, h)),
-            }
+            let color = match map_field(v, "color") {
+                Some(c) => Some(to_color(&c)?),
+                None => None,
+            };
+            // optional "wrap": true word-wraps content within w into lines
+            let wrap = matches!(map_field(v, "wrap"), Some(Value::Bool(true)));
+            Ok(Node::text_full(content, w, h, color, wrap))
         }
         "image" => {
             let w = as_f32(&map_field(v, "w").ok_or("image node needs \"w\"")?)? as u32;
