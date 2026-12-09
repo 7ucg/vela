@@ -372,6 +372,25 @@ fn args_passthrough() {
         String::from_utf8(without.stdout).unwrap(),
         "count 0\nall []\nfirst <none>\n"
     );
+
+    // A single argument that itself contains a newline must stay ONE argument
+    // (the VELA_ARGV bridge escapes it), not split into two.
+    let newline_arg = Command::new(bin)
+        .arg("run")
+        .arg(&file)
+        .arg("line1\nline2")
+        .output()
+        .unwrap();
+    assert!(newline_arg.status.success());
+    let out = String::from_utf8(newline_arg.stdout).unwrap();
+    assert!(
+        out.starts_with("count 1\n"),
+        "a newline-containing arg must not split; got:\n{out}"
+    );
+    assert!(
+        out.contains("first line1\nline2"),
+        "the embedded newline must survive intact; got:\n{out}"
+    );
 }
 
 /// storage capability: a keyed store persisted as JSON via write_file, re-read

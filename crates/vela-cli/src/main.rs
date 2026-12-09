@@ -42,15 +42,25 @@ COMMANDS:
 /// program's `.vlb`, then `EMBED_MAGIC` (8 bytes), then the vlb length (u64 LE).
 const EMBED_MAGIC: &[u8; 8] = b"VELABIN1";
 
+/// Encode the program's arguments for the `VELA_ARGV` env-var bridge that
+/// `vela_std`'s `args()` reads. Env values can't carry a NUL, so arguments are
+/// newline-joined; a newline *inside* an argument is escaped (`\` → `\\`,
+/// newline → `\n`) so it round-trips instead of splitting the argument. The
+/// decoder in `vela_std::native_args` must mirror this exactly.
+fn encode_argv(args: &[String]) -> String {
+    args.iter()
+        .map(|a| a.replace('\\', "\\\\").replace('\n', "\\n"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn main() -> ExitCode {
     // A standalone built with `vela build --target bin` is this runner with a
     // `.vlb` appended — detect our own payload and run it instead of the CLI.
     if let Some(program) = embedded_program() {
         // a standalone's own CLI args are the program's args (argv[1..]).
-        std::env::set_var(
-            "VELA_ARGV",
-            std::env::args().skip(1).collect::<Vec<_>>().join("\n"),
-        );
+        let argv: Vec<String> = std::env::args().skip(1).collect();
+        std::env::set_var("VELA_ARGV", encode_argv(&argv));
         return execute_program(program);
     }
 
@@ -68,7 +78,7 @@ fn main() -> ExitCode {
         }
         "run" => {
             // everything after the file is passed to the program's `args()`.
-            std::env::set_var("VELA_ARGV", args.get(2..).unwrap_or(&[]).join("\n"));
+            std::env::set_var("VELA_ARGV", encode_argv(args.get(2..).unwrap_or(&[])));
             run(args.get(1), true)
         }
         "check" => run(args.get(1), false),

@@ -798,18 +798,48 @@ fn native_env(args: &[Value]) -> Result<Value, String> {
 /// args). The CLI hands them over via the `VELA_ARGV` env var, newline-joined,
 /// keeping this native stateless (ADR 0007, same env-bridge as `env`); an
 /// empty/unset value is an empty list.
-/// shortcut: an argument containing a literal newline isn't representable (it
-/// would split in two); upgrade to a NUL- or length-prefixed encoding if that
-/// ever matters.
+///
+/// A newline *inside* an argument is escaped by the CLI (`\` → `\\`, newline →
+/// `\n`) so it survives the newline join; this decoder mirrors that escaping
+/// (see `encode_argv` in `vela-cli`), so such arguments round-trip rather than
+/// splitting in two. (Env values can't carry a NUL, hence the escaped-newline
+/// scheme rather than a NUL separator.)
 #[cfg(not(target_arch = "wasm32"))]
 fn native_args(_args: &[Value]) -> Result<Value, String> {
     let raw = std::env::var("VELA_ARGV").unwrap_or_default();
     let items = if raw.is_empty() {
         Vec::new()
     } else {
-        raw.split('\n').map(Value::str).collect()
+        raw.split('\n')
+            .map(|s| Value::str(unescape_argv(s)))
+            .collect()
     };
     Ok(Value::list(items))
+}
+
+/// Reverse `vela-cli`'s per-argument escaping: `\\` → `\`, `\n` → newline, a
+/// trailing lone `\` kept as-is. Real newlines never reach here (they are the
+/// argument separators, split off before this is called).
+#[cfg(not(target_arch = "wasm32"))]
+fn unescape_argv(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('\\') => out.push('\\'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 // --- json: parse / stringify, bridging JSON <-> Vela values ---
