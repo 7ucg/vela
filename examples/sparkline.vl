@@ -1,0 +1,66 @@
+// sparkline.vl — a tiny line chart, in pure Vela. The scene has no line
+// primitive, so each segment between two points is a thin rounded box rotated to
+// the segment's angle (atan2) and sized to its length (sqrt) — the engine draws
+// the rotation. A dot marks the latest value. Needs the sin/cos (via rotation),
+// atan2 and sqrt natives.
+
+use uitheme
+
+// A sparkline of `values` in a `w`x`h` box, stroked in `col` ([r,g,b,a]).
+fn sparkline(values, w, h, col) {
+  let n = len(values)
+
+  // data bounds
+  let lo = values[0]
+  let hi = values[0]
+  let i = 1
+  while i < n {
+    if values[i] < lo { lo = values[i] }
+    if values[i] > hi { hi = values[i] }
+    i = i + 1
+  }
+  let lof = to_float(lo)
+  let span = to_float(hi) - lof
+  let spanf = if span <= 0.0 { 1.0 } else { span }
+  let wf = to_float(w)
+  let hf = to_float(h)
+  let stepx = if n > 1 { wf / to_float(n - 1) } else { wf }
+
+  // point coordinates (y inverted so larger values sit higher)
+  let px = []
+  let py = []
+  let j = 0
+  while j < n {
+    push(px, to_float(j) * stepx)
+    push(py, hf - (to_float(values[j]) - lof) / spanf * hf)
+    j = j + 1
+  }
+
+  // each segment: a thin box of the segment's length, rotated to its angle,
+  // offset so its centre sits on the segment midpoint
+  let thick = 3.0
+  let segs = []
+  let k = 0
+  while k < n - 1 {
+    let dx = px[k + 1] - px[k]
+    let dy = py[k + 1] - py[k]
+    let seglen = sqrt(dx * dx + dy * dy)
+    let ang = atan2(dy, dx)
+    let midx = (px[k] + px[k + 1]) / 2.0
+    let midy = (py[k] + py[k + 1]) / 2.0
+    push(segs, {
+      "type": "row", "w": seglen, "h": thick, "radius": thick / 2.0, "color": col,
+      "offset": [midx - seglen / 2.0, midy - thick / 2.0], "rotation": ang
+    })
+    k = k + 1
+  }
+
+  // a dot on the latest point
+  let dotd = 9.0
+  push(segs, {
+    "type": "row", "w": dotd, "h": dotd, "radius": dotd / 2.0, "color": col,
+    "offset": [px[n - 1] - dotd / 2.0, py[n - 1] - dotd / 2.0]
+  })
+
+  { "type": "stack", "w": w, "h": h, "children": segs }
+}

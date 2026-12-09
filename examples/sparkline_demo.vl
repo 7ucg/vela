@@ -1,0 +1,44 @@
+// A sparkline demo: two mini line charts in cards — a revenue series and a sine
+// wave generated with the new sin() native. Built on sparkline.vl + uitheme.vl.
+//   vela build --target web examples/sparkline_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use sparkline
+
+// A titled card around a sparkline.
+fn spark_card(title, value, values, col, w) {
+  { "type": "col", "w": w, "pad": 20, "gap": 12, "radius": 14, "color": color_token("surface"),
+    "border": token("border"),
+    "children": [
+      { "type": "row", "cross": "center",
+        "children": [
+          { "type": "text", "color": hex_color(token("line")), "content": title, "w": w - 140, "h": 18 },
+          { "type": "row", "flex": 1, "h": 1 },
+          { "type": "text", "color": color_token("text"), "content": value, "w": 110, "h": 22, "align": "end" }
+        ] },
+      sparkline(values, w - 40, 70, col)
+    ] }
+}
+
+fn main() {
+  set_theme(dark_theme())
+
+  let revenue = [12, 18, 15, 22, 19, 28, 26, 34, 31, 38, 44]
+
+  // a sine wave built with the new sin() native
+  let wave = []
+  let i = 0
+  while i < 28 {
+    push(wave, sin(to_float(i) / 3.0))
+    i = i + 1
+  }
+
+  let scene = {
+    "type": "col", "pad": 36, "gap": 20, "color": color_token("bg"), "w": 460, "h": 420,
+    "children": [
+      spark_card("Revenue", "$44k", revenue, hex_color("#22c55e"), 388),
+      spark_card("sin(t)", "live", wave, color_token("accent"), 388)
+    ]
+  }
+  scene
+}
