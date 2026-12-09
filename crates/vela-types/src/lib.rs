@@ -145,6 +145,25 @@ pub fn check(program: &Program) -> Result<(), Vec<TypeError>> {
             _ => {}
         }
     }
+
+    // Local type inference: flag expressions that would *definitely* fail at
+    // runtime on a type mismatch (sound — see the `types` module). Any value of
+    // unknown type (a param, a call result, a reassigned var) is `Ty::Unknown`
+    // and never flagged, so this never rejects a valid program.
+    let reassigned = types::reassigned_idents(program);
+    let mut top_env: types::TyEnv = HashMap::new();
+    for item in &program.items {
+        match item {
+            Item::Fn(f) => {
+                let mut env: types::TyEnv = HashMap::new();
+                types::type_block(&f.body, &mut env, &reassigned, &mut errs);
+            }
+            Item::Stmt(s) => types::type_stmt(s, &mut top_env, &reassigned, &mut errs),
+            _ => {}
+        }
+    }
+
+    errs.sort_by_key(|e| e.span.start);
     if errs.is_empty() {
         Ok(())
     } else {
@@ -399,6 +418,439 @@ fn check_expr(e: &Expr, fns: &Fns, bound: &HashSet<String>, errs: &mut Vec<TypeE
             }
         }
         _ => {}
+    }
+}
+
+// ---- local type inference: definite-type-error checks ----
+//
+// A conservative, *sound* type pass: it assigns each expression a `Ty` bottom-up
+// and reports only the mismatches that the VM would turn into a runtime error.
+// The rules mirror `velavm`'s `arith`/`Neg`/`Not`/`JumpIfFalse` exactly, so a
+// flagged program is one that *cannot* run. Anything whose type isn't statically
+// known — a parameter, a call result, a field/index, a reassigned variable — is
+// `Ty::Unknown`, and a check fires only when every operand's type is known, so
+// this never rejects a valid program (ADR 0008). Real struct/enum/return-type
+// inference is still future work; this is the literal/operator-level slice.
+pub mod types {
+    use super::TypeError;
+    use std::collections::{HashMap, HashSet};
+    use vela_ast::{BinOp, Block, Expr, Program, Stmt, UnOp};
+
+    /// The small type lattice. `Unknown` is the top — it absorbs anything we
+    /// can't pin down and suppresses every check that touches it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Ty {
+        Int,
+        Float,
+        Str,
+        Bool,
+        List,
+        Map,
+        Unknown,
+    }
+
+    /// name -> statically known type of the binding in the current scope.
+    pub type TyEnv = HashMap<String, Ty>;
+
+    fn name(t: Ty) -> &'static str {
+        match t {
+            Ty::Int => "Int",
+            Ty::Float => "Float",
+            Ty::Str => "Str",
+            Ty::Bool => "Bool",
+            Ty::List => "List",
+            Ty::Map => "Map",
+            Ty::Unknown => "?",
+        }
+    }
+
+    /// Every identifier reassigned (`x = …`) anywhere in the program. Such a
+    /// variable can hold more than one type over its life, so we treat it as
+    /// `Unknown` — reassignment downgrades precision, never soundness. Index and
+    /// field stores (`xs[i] = v`, `p.x = v`) don't rebind the name, so they
+    /// don't count.
+    pub fn reassigned_idents(program: &Program) -> HashSet<String> {
+        let mut out = HashSet::new();
+        for item in &program.items {
+            match item {
+                vela_ast::Item::Fn(f) => reassigned_block(&f.body, &mut out),
+                vela_ast::Item::Stmt(s) => reassigned_stmt(s, &mut out),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn reassigned_block(b: &Block, out: &mut HashSet<String>) {
+        for s in &b.stmts {
+            reassigned_stmt(s, out);
+        }
+        if let Some(t) = &b.tail {
+            reassigned_expr(t, out);
+        }
+    }
+
+    fn reassigned_stmt(s: &Stmt, out: &mut HashSet<String>) {
+        match s {
+            Stmt::Let { value, .. } => reassigned_expr(value, out),
+            Stmt::Return { value, .. } => {
+                if let Some(v) = value {
+                    reassigned_expr(v, out);
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                reassigned_expr(cond, out);
+                reassigned_block(body, out);
+            }
+            Stmt::For { iter, body, .. } => {
+                reassigned_expr(iter, out);
+                reassigned_block(body, out);
+            }
+            Stmt::Expr(e) => reassigned_expr(e, out),
+        }
+    }
+
+    fn reassigned_expr(e: &Expr, out: &mut HashSet<String>) {
+        match e {
+            Expr::Assign { target, value, .. } => {
+                if let Expr::Ident(n, _) = target.as_ref() {
+                    out.insert(n.clone());
+                }
+                reassigned_expr(target, out);
+                reassigned_expr(value, out);
+            }
+            Expr::Unary { expr, .. } | Expr::Try { expr, .. } => reassigned_expr(expr, out),
+            Expr::Binary { lhs, rhs, .. } => {
+                reassigned_expr(lhs, out);
+                reassigned_expr(rhs, out);
+            }
+            Expr::Call { callee, args, .. } => {
+                reassigned_expr(callee, out);
+                for a in args {
+                    reassigned_expr(&a.value, out);
+                }
+            }
+            Expr::Field { base, .. } => reassigned_expr(base, out),
+            Expr::Index { base, index, .. } => {
+                reassigned_expr(base, out);
+                reassigned_expr(index, out);
+            }
+            Expr::Closure { body, .. } => reassigned_expr(body, out),
+            Expr::If {
+                cond, then, els, ..
+            } => {
+                reassigned_expr(cond, out);
+                reassigned_block(then, out);
+                if let Some(e) = els {
+                    reassigned_expr(e, out);
+                }
+            }
+            Expr::Match {
+                scrutinee, arms, ..
+            } => {
+                reassigned_expr(scrutinee, out);
+                for a in arms {
+                    reassigned_expr(&a.body, out);
+                    if let Some(g) = &a.guard {
+                        reassigned_expr(g, out);
+                    }
+                }
+            }
+            Expr::Block(b) => reassigned_block(b, out),
+            Expr::List { items, .. } | Expr::Tuple { items, .. } => {
+                for i in items {
+                    reassigned_expr(i, out);
+                }
+            }
+            Expr::Map { entries, .. } => {
+                for (k, v) in entries {
+                    reassigned_expr(k, out);
+                    reassigned_expr(v, out);
+                }
+            }
+            Expr::StructLit { fields, .. } => {
+                for (_, v) in fields {
+                    reassigned_expr(v, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Is `a <op> b` a valid arithmetic pairing? Mirrors `velavm::arith` exactly:
+    /// `+` also concatenates two strings; `%` is Int-only; mixed Int/Float is an
+    /// error. Only consulted when both types are known.
+    fn arith_ok(op: BinOp, a: Ty, b: Ty) -> bool {
+        use Ty::*;
+        match op {
+            BinOp::Add => matches!((a, b), (Int, Int) | (Float, Float) | (Str, Str)),
+            BinOp::Sub | BinOp::Mul | BinOp::Div => {
+                matches!((a, b), (Int, Int) | (Float, Float))
+            }
+            BinOp::Mod => matches!((a, b), (Int, Int)),
+            _ => true,
+        }
+    }
+
+    fn op_sym(op: BinOp) -> &'static str {
+        match op {
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Mod => "%",
+            _ => "?",
+        }
+    }
+
+    /// Type-check a block in its own scope (bindings don't leak to the parent),
+    /// returning the type of its tail expression.
+    pub fn type_block(
+        b: &Block,
+        parent: &TyEnv,
+        reassigned: &HashSet<String>,
+        errs: &mut Vec<TypeError>,
+    ) -> Ty {
+        let mut env = parent.clone();
+        for s in &b.stmts {
+            type_stmt(s, &mut env, reassigned, errs);
+        }
+        match &b.tail {
+            Some(t) => type_expr(t, &env, reassigned, errs),
+            None => Ty::Unknown,
+        }
+    }
+
+    pub fn type_stmt(
+        s: &Stmt,
+        env: &mut TyEnv,
+        reassigned: &HashSet<String>,
+        errs: &mut Vec<TypeError>,
+    ) {
+        match s {
+            Stmt::Let { name, value, .. } => {
+                let ty = type_expr(value, env, reassigned, errs);
+                // a variable that's reassigned elsewhere can change type → Unknown
+                let ty = if reassigned.contains(name) {
+                    Ty::Unknown
+                } else {
+                    ty
+                };
+                env.insert(name.clone(), ty);
+            }
+            Stmt::Return { value, .. } => {
+                if let Some(v) = value {
+                    type_expr(v, env, reassigned, errs);
+                }
+            }
+            Stmt::While { cond, body, .. } => {
+                let ct = type_expr(cond, env, reassigned, errs);
+                check_cond(ct, cond, errs);
+                type_block(body, env, reassigned, errs);
+            }
+            Stmt::For {
+                var, iter, body, ..
+            } => {
+                type_expr(iter, env, reassigned, errs);
+                // the loop variable's element type is unknown
+                let mut benv = env.clone();
+                benv.insert(var.clone(), Ty::Unknown);
+                type_block(body, &benv, reassigned, errs);
+            }
+            Stmt::Expr(e) => {
+                type_expr(e, env, reassigned, errs);
+            }
+        }
+    }
+
+    fn check_cond(ct: Ty, cond: &Expr, errs: &mut Vec<TypeError>) {
+        if ct != Ty::Unknown && ct != Ty::Bool {
+            errs.push(TypeError {
+                span: cond.span(),
+                msg: format!("condition must be a Bool, got {}", name(ct)),
+            });
+        }
+    }
+
+    /// Infer the type of an expression, pushing a `TypeError` for any definite
+    /// mismatch found along the way.
+    pub fn type_expr(
+        e: &Expr,
+        env: &TyEnv,
+        reassigned: &HashSet<String>,
+        errs: &mut Vec<TypeError>,
+    ) -> Ty {
+        match e {
+            Expr::Int(..) => Ty::Int,
+            Expr::Float(..) => Ty::Float,
+            Expr::Str(..) => Ty::Str,
+            Expr::Bool(..) => Ty::Bool,
+            Expr::List { items, .. } => {
+                for i in items {
+                    type_expr(i, env, reassigned, errs);
+                }
+                Ty::List
+            }
+            Expr::Map { entries, .. } => {
+                for (k, v) in entries {
+                    type_expr(k, env, reassigned, errs);
+                    type_expr(v, env, reassigned, errs);
+                }
+                Ty::Map
+            }
+            Expr::Ident(n, _) => env.get(n).copied().unwrap_or(Ty::Unknown),
+            Expr::Unary { op, expr, span } => {
+                let t = type_expr(expr, env, reassigned, errs);
+                match op {
+                    UnOp::Neg => {
+                        if t != Ty::Unknown && t != Ty::Int && t != Ty::Float {
+                            errs.push(TypeError {
+                                span: *span,
+                                msg: format!("unary `-` expects a number, got {}", name(t)),
+                            });
+                            Ty::Unknown
+                        } else {
+                            t
+                        }
+                    }
+                    UnOp::Not => {
+                        if t != Ty::Unknown && t != Ty::Bool {
+                            errs.push(TypeError {
+                                span: *span,
+                                msg: format!("unary `!` expects a Bool, got {}", name(t)),
+                            });
+                        }
+                        Ty::Bool
+                    }
+                }
+            }
+            Expr::Binary { op, lhs, rhs, span } => {
+                let a = type_expr(lhs, env, reassigned, errs);
+                let b = type_expr(rhs, env, reassigned, errs);
+                match op {
+                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+                        if a != Ty::Unknown && b != Ty::Unknown && !arith_ok(*op, a, b) {
+                            errs.push(TypeError {
+                                span: *span,
+                                msg: format!(
+                                    "operator `{}` cannot combine {} and {}",
+                                    op_sym(*op),
+                                    name(a),
+                                    name(b)
+                                ),
+                            });
+                            return Ty::Unknown;
+                        }
+                        match (op, a, b) {
+                            (BinOp::Add, Ty::Str, Ty::Str) => Ty::Str,
+                            (_, Ty::Int, Ty::Int) => Ty::Int,
+                            (_, Ty::Float, Ty::Float) => Ty::Float,
+                            _ => Ty::Unknown,
+                        }
+                    }
+                    BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                        Ty::Bool
+                    }
+                    BinOp::And | BinOp::Or => Ty::Bool,
+                    BinOp::Coalesce => Ty::Unknown,
+                }
+            }
+            Expr::If {
+                cond, then, els, ..
+            } => {
+                let ct = type_expr(cond, env, reassigned, errs);
+                check_cond(ct, cond, errs);
+                let tt = type_block(then, env, reassigned, errs);
+                match els {
+                    Some(e) => {
+                        let et = type_expr(e, env, reassigned, errs);
+                        if tt == et {
+                            tt
+                        } else {
+                            Ty::Unknown
+                        }
+                    }
+                    None => Ty::Unknown,
+                }
+            }
+            Expr::Block(b) => type_block(b, env, reassigned, errs),
+            Expr::Assign { target, value, .. } => {
+                type_expr(target, env, reassigned, errs);
+                type_expr(value, env, reassigned, errs);
+                Ty::Unknown
+            }
+            Expr::Call { callee, args, .. } => {
+                type_expr(callee, env, reassigned, errs);
+                for a in args {
+                    type_expr(&a.value, env, reassigned, errs);
+                }
+                Ty::Unknown
+            }
+            Expr::Closure { params, body, .. } => {
+                let mut cenv = env.clone();
+                for p in params {
+                    cenv.insert(p.name.clone(), Ty::Unknown);
+                }
+                type_expr(body, &cenv, reassigned, errs);
+                Ty::Unknown
+            }
+            Expr::Match {
+                scrutinee, arms, ..
+            } => {
+                type_expr(scrutinee, env, reassigned, errs);
+                for a in arms {
+                    // pattern bindings have unknown type
+                    let mut aenv = env.clone();
+                    bind_pattern(&a.pat, &mut aenv);
+                    if let Some(g) = &a.guard {
+                        type_expr(g, &aenv, reassigned, errs);
+                    }
+                    type_expr(&a.body, &aenv, reassigned, errs);
+                }
+                Ty::Unknown
+            }
+            Expr::Field { base, .. } => {
+                type_expr(base, env, reassigned, errs);
+                Ty::Unknown
+            }
+            Expr::Index { base, index, .. } => {
+                type_expr(base, env, reassigned, errs);
+                type_expr(index, env, reassigned, errs);
+                Ty::Unknown
+            }
+            Expr::Try { expr, .. } => {
+                type_expr(expr, env, reassigned, errs);
+                Ty::Unknown
+            }
+            Expr::Tuple { items, .. } => {
+                for i in items {
+                    type_expr(i, env, reassigned, errs);
+                }
+                Ty::Unknown
+            }
+            Expr::StructLit { fields, .. } => {
+                for (_, v) in fields {
+                    type_expr(v, env, reassigned, errs);
+                }
+                Ty::Unknown
+            }
+            Expr::Char(..) => Ty::Unknown,
+        }
+    }
+
+    fn bind_pattern(p: &vela_ast::Pattern, env: &mut TyEnv) {
+        use vela_ast::Pattern::*;
+        match p {
+            Bind(n, _) => {
+                env.insert(n.clone(), Ty::Unknown);
+            }
+            Variant { bindings, .. } => {
+                for f in bindings {
+                    bind_pattern(f, env);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1198,5 +1650,96 @@ mod tests {
         // block body — it must not trip the empty-block rule.
         let p = parse("fn f() {\n  let box = { \"type\": \"row\", \"children\": [] }\n  box\n}");
         assert!(lints(&p).is_empty());
+    }
+
+    // ---- local type inference ----
+
+    fn type_errs(src: &str) -> Vec<String> {
+        match check(&parse(src)) {
+            Ok(()) => vec![],
+            Err(e) => e.into_iter().map(|x| x.msg).collect(),
+        }
+    }
+
+    #[test]
+    fn flags_definite_arithmetic_type_errors() {
+        // Int + Str — a runtime error, caught statically.
+        assert!(
+            type_errs("fn main() { let x = 5\n  x + \"hi\" }")
+                .iter()
+                .any(|m| m.contains("`+` cannot combine Int and Str")),
+            "Int + Str should be flagged"
+        );
+        // mixed Int/Float is a runtime error (no implicit coercion).
+        assert!(
+            type_errs("fn main() { 1 + 2.0 }")
+                .iter()
+                .any(|m| m.contains("cannot combine Int and Float")),
+            "mixed Int/Float should be flagged"
+        );
+        // `%` is Int-only.
+        assert!(
+            type_errs("fn main() { 1.0 % 2.0 }")
+                .iter()
+                .any(|m| m.contains("`%` cannot combine Float and Float")),
+            "Float %% should be flagged"
+        );
+    }
+
+    #[test]
+    fn flags_non_bool_conditions_and_bad_unary() {
+        assert!(
+            type_errs("fn main() { if 5 { 1 } else { 2 } }")
+                .iter()
+                .any(|m| m.contains("condition must be a Bool, got Int")),
+            "non-Bool if condition should be flagged"
+        );
+        assert!(
+            type_errs("fn main() { !42 }")
+                .iter()
+                .any(|m| m.contains("unary `!` expects a Bool")),
+            "!Int should be flagged"
+        );
+        assert!(
+            type_errs("fn main() { let s = \"x\"\n  0 - s }")
+                .iter()
+                .any(|m| m.contains("`-` cannot combine Int and Str")),
+            "Int - Str should be flagged"
+        );
+    }
+
+    #[test]
+    fn sound_never_flags_valid_or_unknown_typed_programs() {
+        // valid arithmetic + string concat
+        assert_eq!(
+            type_errs(
+                "fn main() { let a = \"x\"\n  let b = \"y\"\n  a + b\n  1 + 2\n  1.5 * 2.0 }"
+            ),
+            Vec::<String>::new()
+        );
+        // a parameter is Unknown — never flagged even though it's used in arith
+        assert_eq!(
+            type_errs("fn f(n) { n + \"maybe a string\" }\nfn main() { f(1) }"),
+            Vec::<String>::new()
+        );
+        // a reassigned variable is Unknown (it may hold more than one type)
+        assert_eq!(
+            type_errs("fn main() { let mut x = 5\n  x = \"now a string\"\n  x + \"!\" }"),
+            Vec::<String>::new(),
+            "a reassigned var must be treated as Unknown, not Int"
+        );
+        // a call result is Unknown
+        assert_eq!(
+            type_errs("fn main() { let n = len([1, 2])\n  if n { 1 } else { 2 } }"),
+            Vec::<String>::new()
+        );
+        // an inner-scope `let` must not leak its type to an outer use
+        assert_eq!(
+            type_errs(
+                "fn main() { let x = 1\n  if true { let x = \"s\"\n  x } else { \"t\" }\n  x + 2 }"
+            ),
+            Vec::<String>::new(),
+            "inner `let x` (Str) must not poison the outer `x` (Int) + 2"
+        );
     }
 }
