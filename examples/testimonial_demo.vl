@@ -1,0 +1,24 @@
+// A testimonial demo: a 5-star review card with a quote and an author footer.
+// Built on testimonial.vl + uitheme.vl.
+//   vela build --target web examples/testimonial_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use testimonial
+
+fn main() {
+  set_theme(dark_theme())
+
+  let lines = [
+    "Vela let us ship a whole",
+    "design system as data.",
+    "The render pipeline works."
+  ]
+
+  let scene = {
+    "type": "col", "pad": 40, "color": color_token("bg"), "w": 500, "h": 380, "main": "center", "cross": "center",
+    "children": [
+      testimonial(lines, "Maria Jensen", "Lead Engineer, Northwind", "MJ", "#8b5cf6", 5, 420)
+    ]
+  }
+  scene
+}
