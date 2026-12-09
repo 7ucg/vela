@@ -96,6 +96,17 @@ pub fn register_host(vm: &mut Vm) {
     vm.register("now_millis", Box::new(native_now_millis));
     vm.register("sleep_ms", Box::new(native_sleep_ms));
     vm.register("http_get", Box::new(native_http_get));
+    vm.register("recall", Box::new(native_recall));
+    vm.register("remember", Box::new(native_remember));
+}
+
+thread_local! {
+    /// A process-lifetime key→value store backing `remember`/`recall` in native
+    /// runs (the web runtime keeps its own, driven by the frame loop). Lets a
+    /// program hold implicit state across calls without threading it — e.g. the
+    /// active theme that `uitheme.vl`'s `set_theme`/`color_token` read.
+    static STORE: std::cell::RefCell<std::collections::HashMap<String, Value>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// The native names, for the compiler's call resolver. Keep in sync with above
@@ -143,6 +154,8 @@ pub const NATIVE_NAMES: &[&str] = &[
     "now_millis",
     "sleep_ms",
     "http_get",
+    "recall",
+    "remember",
     "trim",
     "replace",
     "starts_with",
@@ -829,6 +842,31 @@ fn native_now_millis(_args: &[Value]) -> Result<Value, String> {
         .map_err(|e| e.to_string())?
         .as_millis() as i64;
     Ok(Value::Int(ms))
+}
+
+/// `recall(key, default)` → the value stored under `key`, or `default` if none.
+/// A process-lifetime in-memory store (see `STORE`); `key` must be a string.
+#[cfg(not(target_arch = "wasm32"))]
+fn native_recall(args: &[Value]) -> Result<Value, String> {
+    match args {
+        [Value::Str(k), d] => Ok(STORE
+            .with(|s| s.borrow().get(k.as_str()).cloned())
+            .unwrap_or_else(|| d.clone())),
+        _ => Err("recall(key, default): key must be a string".into()),
+    }
+}
+
+/// `remember(key, value)` → store `value` under `key` and return it. Persists for
+/// the lifetime of the process (`STORE`); `key` must be a string.
+#[cfg(not(target_arch = "wasm32"))]
+fn native_remember(args: &[Value]) -> Result<Value, String> {
+    match args {
+        [Value::Str(k), v] => {
+            STORE.with(|s| s.borrow_mut().insert(k.to_string(), v.clone()));
+            Ok(v.clone())
+        }
+        _ => Err("remember(key, value): key must be a string".into()),
+    }
 }
 
 /// `sleep_ms(n)` → park for n milliseconds; returns Unit. The VM intercepts this

@@ -68,6 +68,8 @@ pub const NATIVE_NAMES: &[&str] = &[
     "now_millis",
     "sleep_ms",
     "http_get",
+    "recall",
+    "remember",
     "trim",
     "replace",
     "starts_with",

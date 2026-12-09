@@ -662,3 +662,12 @@ fn sdk_pointer_events_enter_leave() {
          --- leave ---\nleave [1]\nleave []\n"
     );
 }
+
+#[test]
+fn sdk_remember_recall_thread_implicit_context() {
+    assert_eq!(
+        run("theme_context.vl"),
+        "default accent #5a7cff\nafter light #3a5cff\nafter dark #5a7cff\n\
+         inline kept\nrecalled kept\n"
+    );
+}

@@ -1,0 +1,36 @@
+// theme_context.vl — implicit context via remember/recall, under `vela run`.
+//
+// remember(key, v) stores v in a process-wide store and returns v; recall(key,
+// default) reads it back (or default if unset). Together they thread implicit
+// state — here the active theme — through nested calls WITHOUT passing it as an
+// argument everywhere. This is what uitheme.vl's set_theme/token build on; this
+// demo proves the store persists across separate calls in the native VM.
+
+// Read a token from whatever theme is currently active (dark until set).
+fn token(name) { recall("theme", dark())[name] }
+
+fn dark()  { { "bg": "#12121a", "accent": "#5a7cff" } }
+fn light() { { "bg": "#eef1f8", "accent": "#3a5cff" } }
+
+// Install a theme for subsequent reads; returns it (remember passes v through).
+fn use_theme(t) { remember("theme", t) }
+
+// A nested caller that never sees the theme — it just asks for a token.
+fn banner() { token("accent") }
+
+fn main() {
+  // No theme set yet → recall falls back to the default (dark).
+  print("default accent", token("accent"))
+
+  // Install light; the nested banner() now reads it without any argument.
+  use_theme(light())
+  print("after light", banner())
+
+  // Overwrite wins; the store survived across every call above.
+  use_theme(dark())
+  print("after dark", banner())
+
+  // remember returns its value, so it composes inline.
+  print("inline", remember("note", "kept"))
+  print("recalled", recall("note", "lost"))
+}
