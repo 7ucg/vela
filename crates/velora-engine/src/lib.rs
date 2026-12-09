@@ -217,12 +217,15 @@ pub enum DrawCmd {
         /// Glyph color; `None` means the backend's default text color.
         color: Option<Color>,
     },
-    /// Blit a raw-RGBA image 1:1 at `(x, y)`.
+    /// Blit a raw-RGBA image at `(x, y)`. The source is `w*h` pixels; `scale`
+    /// (1.0 = no change, grown by an enclosing `Style.scale`) sets the drawn size
+    /// — the backend samples the source to `w*scale × h*scale` (nearest-neighbor).
     Image {
         x: f32,
         y: f32,
         w: u32,
         h: u32,
+        scale: f32,
         rgba: Vec<u8>,
     },
     /// Push a clip rectangle: subsequent draws are confined to it (intersected
@@ -614,6 +617,7 @@ fn place(
             y,
             w: *w,
             h: *h,
+            scale: 1.0,
             rgba: rgba.clone(),
         }),
         Node::Box {
@@ -728,11 +732,12 @@ fn scale_cmds(cmds: &mut [DrawCmd], s: f32, ox: f32, oy: f32) {
                 *w *= s;
                 *h *= s;
             }
-            // shortcut: image position scales but its pixels aren't resampled
-            // (blit is 1:1); upgrade to a sampled blit if scaled images matter.
-            DrawCmd::Image { x, y, .. } => {
+            // image position scales, and `scale` accumulates so the backend
+            // resamples the source to the scaled size (nested scales compose).
+            DrawCmd::Image { x, y, scale, .. } => {
                 *x = sx(*x);
                 *y = sy(*y);
+                *scale *= s;
             }
             DrawCmd::PushClip { rect } => *rect = sr(*rect),
             DrawCmd::PopClip => {}
@@ -1054,15 +1059,16 @@ pub fn rasterize(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Pixmap {
                 y,
                 w: iw,
                 h: ih,
+                scale,
                 rgba,
             } => {
-                // shortcut: images aren't rotated either (blit stays 1:1)
+                // shortcut: images aren't rotated either (blit stays axis-aligned)
                 let (ox, oy) = if rot {
                     affine_apply(cur, *x, *y)
                 } else {
                     (*x, *y)
                 };
-                blit(&mut pm, ox, oy, *iw, *ih, rgba, clip)
+                blit(&mut pm, ox, oy, *iw, *ih, *scale, rgba, clip)
             }
             DrawCmd::PushClip { rect } => clips.push(intersect(clip, *rect)),
             DrawCmd::PopClip => {
@@ -1242,13 +1248,23 @@ fn stroke_round_rect(
 
 /// Blit a `iw*ih` RGBA image 1:1 with its top-left at `(x, y)`, clipped to the
 /// buffer and the active `clip`. No scaling; out-of-range source pixels skipped.
-fn blit(pm: &mut Pixmap, x: f32, y: f32, iw: u32, ih: u32, rgba: &[u8], clip: Rect) {
-    let (x0, y0, x1, y1) = pixel_bounds(pm, x, y, iw as f32, ih as f32, clip);
+fn blit(pm: &mut Pixmap, x: f32, y: f32, iw: u32, ih: u32, scale: f32, rgba: &[u8], clip: Rect) {
+    let s = if scale > 0.0 { scale } else { 1.0 };
+    // destination size in pixels; `s == 1.0` keeps the exact 1:1 blit
+    let dw = (iw as f32 * s).round().max(0.0);
+    let dh = (ih as f32 * s).round().max(0.0);
+    let (x0, y0, x1, y1) = pixel_bounds(pm, x, y, dw, dh, clip);
     let (ox, oy) = (x.floor() as i64, y.floor() as i64);
     for py in y0..y1 {
         for px in x0..x1 {
-            let sx = px as i64 - ox;
-            let sy = py as i64 - oy;
+            let dx = px as i64 - ox;
+            let dy = py as i64 - oy;
+            if dx < 0 || dy < 0 || dx as f32 >= dw || dy as f32 >= dh {
+                continue;
+            }
+            // nearest source pixel (centre-sampled); for s == 1.0 this is dx, dy
+            let sx = ((dx as f32 + 0.5) / s) as i64;
+            let sy = ((dy as f32 + 0.5) / s) as i64;
             if sx < 0 || sy < 0 || sx >= iw as i64 || sy >= ih as i64 {
                 continue;
             }
@@ -2460,6 +2476,41 @@ mod tests {
             pm.pixel(4, 4),
             white,
             "nothing painted beyond the 2x2 image"
+        );
+    }
+
+    #[test]
+    fn scaled_image_resamples_source_pixels() {
+        let white = [255, 255, 255, 255];
+        // 2x2 image: red, green / blue, black
+        let r = [255, 0, 0, 255];
+        let g = [0, 255, 0, 255];
+        let b = [0, 0, 255, 255];
+        let k = [0, 0, 0, 255];
+        let rgba: Vec<u8> = [r, g, b, k].concat();
+        // the box scales its subtree 2x about its own top-left, so the 2x2 image
+        // is drawn at 4x4 — each source pixel becomes a 2x2 block (nearest).
+        let node = Node::boxed(
+            Dir::Col,
+            Style {
+                scale: 2.0,
+                ..Default::default()
+            },
+            vec![Node::image(2, 2, rgba)],
+        );
+        let pm = rasterize(&layout(&node), 8, 8, white);
+        // top-left source pixel (red) fills dest (0..2, 0..2)
+        assert_eq!(pm.pixel(0, 0), r);
+        assert_eq!(pm.pixel(1, 1), r);
+        // the other three source pixels land in their own 2x2 blocks
+        assert_eq!(pm.pixel(2, 0), g, "src (1,0) → dest x 2..4");
+        assert_eq!(pm.pixel(0, 2), b, "src (0,1) → dest y 2..4");
+        assert_eq!(pm.pixel(3, 3), k, "src (1,1) → dest (2..4, 2..4)");
+        // the image now covers 4x4; just past it is still background
+        assert_eq!(
+            pm.pixel(4, 4),
+            white,
+            "nothing painted beyond the 4x4 image"
         );
     }
 }

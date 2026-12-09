@@ -1476,12 +1476,20 @@ fn cmd_to_value(c: &velora_engine::DrawCmd) -> Value {
             (Value::str("w"), Value::Float(rect.w as f64)),
             (Value::str("h"), Value::Float(rect.h as f64)),
         ]),
-        DrawCmd::Image { x, y, w, h, rgba } => Value::map(vec![
+        DrawCmd::Image {
+            x,
+            y,
+            w,
+            h,
+            scale,
+            rgba,
+        } => Value::map(vec![
             (Value::str("cmd"), Value::str("image")),
             (Value::str("x"), Value::Float(*x as f64)),
             (Value::str("y"), Value::Float(*y as f64)),
             (Value::str("w"), Value::Int(*w as i64)),
             (Value::str("h"), Value::Int(*h as i64)),
+            (Value::str("scale"), Value::Float(*scale as f64)),
             (
                 Value::str("rgba"),
                 Value::list(rgba.iter().map(|b| Value::Int(*b as i64)).collect()),

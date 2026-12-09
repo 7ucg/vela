@@ -169,9 +169,15 @@ fn instances(cmds: &[DrawCmd], w: u32, h: u32, bg: Color) -> Vec<Inst> {
             // neutral placeholder quad. upgrade: upload the RGBA to a texture
             // and sample it in the fragment shader.
             DrawCmd::Image {
-                x, y, w: iw, h: ih, ..
+                x,
+                y,
+                w: iw,
+                h: ih,
+                scale,
+                ..
             } => {
-                let (qx, qy, qw, qh) = tf(&cur, *x, *y, *iw as f32, *ih as f32);
+                let s = if *scale > 0.0 { *scale } else { 1.0 };
+                let (qx, qy, qw, qh) = tf(&cur, *x, *y, *iw as f32 * s, *ih as f32 * s);
                 v.push(Inst {
                     rect: bounds(qx, qy, qw, qh, w, h, clip),
                     color: col([180, 180, 190, 255]),
