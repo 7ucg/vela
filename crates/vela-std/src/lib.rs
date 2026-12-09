@@ -37,6 +37,14 @@ pub fn register_pure(vm: &mut Vm) {
     vm.register("max", Box::new(native_max));
     vm.register("clamp", Box::new(native_clamp));
     vm.register("sqrt", Box::new(native_sqrt));
+    vm.register("sin", Box::new(native_sin));
+    vm.register("cos", Box::new(native_cos));
+    vm.register("tan", Box::new(native_tan));
+    vm.register("asin", Box::new(native_asin));
+    vm.register("acos", Box::new(native_acos));
+    vm.register("atan", Box::new(native_atan));
+    vm.register("atan2", Box::new(native_atan2));
+    vm.register("pi", Box::new(native_pi));
     vm.register("map", Box::new(native_map));
     vm.register("set", Box::new(native_set));
     vm.register("get", Box::new(native_get));
@@ -110,6 +118,14 @@ pub const NATIVE_NAMES: &[&str] = &[
     "max",
     "clamp",
     "sqrt",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "pi",
     "map",
     "set",
     "get",
@@ -503,6 +519,48 @@ fn native_sqrt(args: &[Value]) -> Result<Value, String> {
         Some(Value::Int(n)) => Ok(Value::Float((*n as f64).sqrt())),
         _ => Err("sqrt expects a number".into()),
     }
+}
+
+/// Read one numeric argument (Int or Float) as f64, for the trig natives.
+fn num_arg(args: &[Value], name: &str) -> Result<f64, String> {
+    match args.first() {
+        Some(Value::Float(x)) => Ok(*x),
+        Some(Value::Int(n)) => Ok(*n as f64),
+        _ => Err(format!("{name} expects a number")),
+    }
+}
+
+fn native_sin(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(num_arg(args, "sin")?.sin()))
+}
+fn native_cos(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(num_arg(args, "cos")?.cos()))
+}
+fn native_tan(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(num_arg(args, "tan")?.tan()))
+}
+fn native_asin(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(num_arg(args, "asin")?.asin()))
+}
+fn native_acos(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(num_arg(args, "acos")?.acos()))
+}
+fn native_atan(args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(num_arg(args, "atan")?.atan()))
+}
+fn native_atan2(args: &[Value]) -> Result<Value, String> {
+    match (args.first(), args.get(1)) {
+        (Some(y), Some(x)) => {
+            let yf = num_arg(std::slice::from_ref(y), "atan2")?;
+            let xf = num_arg(std::slice::from_ref(x), "atan2")?;
+            Ok(Value::Float(yf.atan2(xf)))
+        }
+        _ => Err("atan2 expects (y, x)".into()),
+    }
+}
+/// π as a Float — `pi()` (nullary), to avoid sprinkling 3.14159… literals.
+fn native_pi(_args: &[Value]) -> Result<Value, String> {
+    Ok(Value::Float(std::f64::consts::PI))
 }
 
 /// `map()` → a new empty map.
@@ -1941,5 +1999,32 @@ mod tests {
         assert!(native_hex_color(&[Value::str("#xyz")]).is_err());
         assert!(native_hex_color(&[Value::str("#12345")]).is_err()); // bad length
         assert!(native_hex_color(&[Value::Int(1)]).is_err()); // not a Str
+    }
+
+    #[test]
+    fn trig_natives_compute_and_accept_ints() {
+        let f = |v: &Value| match v {
+            Value::Float(x) => *x,
+            _ => panic!("expected Float, got {v:?}"),
+        };
+        assert!(f(&native_sin(&[Value::Float(0.0)]).unwrap()).abs() < 1e-9);
+        assert!((f(&native_cos(&[Value::Float(0.0)]).unwrap()) - 1.0).abs() < 1e-9);
+        assert!((f(&native_pi(&[]).unwrap()) - std::f64::consts::PI).abs() < 1e-12);
+        // sin(pi/2) == 1
+        let half_pi = Value::Float(std::f64::consts::FRAC_PI_2);
+        assert!((f(&native_sin(&[half_pi]).unwrap()) - 1.0).abs() < 1e-9);
+        // atan2(1,1) == pi/4
+        assert!(
+            (f(&native_atan2(&[Value::Float(1.0), Value::Float(1.0)]).unwrap())
+                - std::f64::consts::FRAC_PI_4)
+                .abs()
+                < 1e-9
+        );
+        // Int args are accepted (coerced to f64)
+        assert!(f(&native_sin(&[Value::Int(0)]).unwrap()).abs() < 1e-9);
+        assert!((f(&native_cos(&[Value::Int(0)]).unwrap()) - 1.0).abs() < 1e-9);
+        // arity / type errors
+        assert!(native_sin(&[Value::str("x")]).is_err());
+        assert!(native_atan2(&[Value::Float(1.0)]).is_err());
     }
 }
