@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use vela_ast::{Item, Span};
+use vela_ast::{Item, Span, Stmt};
 
 const USAGE: &str = "\
 vela — the Vela toolchain
@@ -974,17 +974,62 @@ fn compile_file(path: &str, extra_natives: &[&str]) -> Result<vela_bytecode::Pro
     // Resolve `use` directives into one flat program: each module's `fn`/
     // `struct`/`enum` defs are merged; only the root file's top-level statements
     // become `main`. A visited-set dedupes shared imports and breaks cycles.
-    let mut items = Vec::new();
     let mut visited = HashSet::new();
+    let mut loaded: Vec<LoadedModule> = Vec::new();
+    collect_modules(Path::new(path), true, None, None, &mut visited, &mut loaded)?;
+
+    // Isolate cross-module name collisions. A function name defined by two or
+    // more *imported* modules was a duplicate-definition error under the old
+    // flat merge; instead each such definition is renamed to its qualified
+    // `ns.name`, that module's own references to it are rewritten (honoring
+    // local shadowing), and qualified call sites `ns.name` resolve to it — so
+    // the two coexist. Names unique across modules stay bare, so existing
+    // single-definition programs compile exactly as before.
+    let ambiguous = ambiguous_fn_names(&loaded);
+    let mut isolated: HashSet<String> = HashSet::new(); // qualified "ns.name"
+    for m in &loaded {
+        if let Some(ns) = &m.ns {
+            for f in fn_names(&m.items) {
+                if ambiguous.contains(&f) {
+                    isolated.insert(format!("{ns}.{f}"));
+                }
+            }
+        }
+    }
+
+    let mut items = Vec::new();
     let mut modules: Vec<Module> = Vec::new();
-    load_module(
-        Path::new(path),
-        true,
-        None,
-        &mut items,
-        &mut visited,
-        &mut modules,
-    )?;
+    let mut base: u32 = 0;
+    for mut m in loaded {
+        // this module's own fn names that are globally ambiguous → to rename
+        let renamed: HashSet<String> = match &m.ns {
+            Some(_) => fn_names(&m.items)
+                .into_iter()
+                .filter(|n| ambiguous.contains(n))
+                .collect(),
+            None => HashSet::new(), // the root keeps bare names (no namespace)
+        };
+        let len = m.src.len() as u32;
+        for it in &mut m.items {
+            // 1) rename this module's ambiguous fn definitions to `ns.name`
+            if let (Some(ns), Item::Fn(f)) = (&m.ns, &mut *it) {
+                if ambiguous.contains(&f.name) {
+                    f.name = format!("{ns}.{}", f.name);
+                }
+            }
+            // 2) desugar qualified access `x.name` (→ isolated `x.name`, else bare)
+            desugar_ns(it, &m.namespaces, &isolated);
+            // 3) rewrite this module's bare references to its renamed siblings
+            if let Some(ns) = &m.ns {
+                rewrite_self_refs(it, &renamed, ns);
+            }
+            // 4) shift spans to this module's global offset (for diagnostics)
+            it.offset_spans(base);
+        }
+        items.append(&mut m.items);
+        modules.push((m.path, m.src, base));
+        base += len;
+    }
 
     let ast = vela_ast::Program { items };
 
@@ -1028,22 +1073,64 @@ fn locate_module(modules: &[Module], span: Span) -> (String, &str, Span) {
     (path.display().to_string(), src, local)
 }
 
-/// Load one module and, recursively, everything it `use`s. Imported modules
-/// contribute their definitions to `out`; their top-level statements are
-/// dropped (only the root's run). `modules` keeps each file's source for
-/// diagnostics; `visited` dedupes and guards against import cycles.
+/// One loaded module before merging: its path, source, the namespace it was
+/// imported under (`None` for the root), the already-filtered top-level items
+/// (defs plus — for the root — statements), and the module namespaces visible
+/// in its own body (last segment of each of its `use` paths).
+struct LoadedModule {
+    path: PathBuf,
+    src: String,
+    ns: Option<String>,
+    items: Vec<Item>,
+    namespaces: HashSet<String>,
+}
+
+/// Function names defined by two or more *imported* (namespaced) modules — the
+/// cross-module collisions to isolate. The root is excluded: it has no namespace
+/// to qualify under, so a root-vs-import clash stays a flat duplicate error.
+fn ambiguous_fn_names(loaded: &[LoadedModule]) -> HashSet<String> {
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for m in loaded {
+        if m.ns.is_some() {
+            for name in fn_names(&m.items) {
+                *count.entry(name).or_insert(0) += 1;
+            }
+        }
+    }
+    count
+        .into_iter()
+        .filter(|(_, c)| *c >= 2)
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// The top-level function names in a module's items.
+fn fn_names(items: &[Item]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|it| match it {
+            Item::Fn(f) => Some(f.name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Collect this module and, recursively, everything it `use`s, into `loaded`
+/// (merging happens afterward in `compile_file`). Imported modules contribute
+/// their definitions; their top-level statements are dropped (only the root's
+/// run). `visited` dedupes shared imports and guards against import cycles.
 ///
-/// `only`, when `Some`, is the selective-import list `use a.{x, y}`: it filters
-/// *this* module's own defs to just those names (its transitive imports still
-/// load in full, since the kept defs may rely on them). A non-listed name stays
-/// unbound, so referencing it is a clean `undefined name` error.
-fn load_module(
+/// `ns` is the namespace this module was imported under (last segment of the
+/// `use` path, `None` for the root). `only`, when `Some`, is the selective
+/// import `use a.{x, y}`: it keeps only *this* module's named defs (its
+/// transitive imports still load in full), so an unlisted sibling stays unbound.
+fn collect_modules(
     path: &Path,
     is_root: bool,
+    ns: Option<String>,
     only: Option<&[String]>,
-    out: &mut Vec<Item>,
     visited: &mut HashSet<PathBuf>,
-    modules: &mut Vec<Module>,
+    loaded: &mut Vec<LoadedModule>,
 ) -> Result<(), ExitCode> {
     let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     if !visited.insert(canon) {
@@ -1066,19 +1153,12 @@ fn load_module(
             return Err(ExitCode::FAILURE);
         }
     };
-    // This module's base offset in the concatenated multi-file source is the
-    // total byte length of every module loaded before it. Its merged items'
-    // spans are shifted by `base` so a later diagnostic can be attributed to the
-    // right file (see `locate`). Parse errors above are reported before the
-    // shift, against this file's own source directly, so they need no mapping.
-    let base: u32 = modules.iter().map(|(_, s, _)| s.len() as u32).sum();
-    modules.push((path.to_path_buf(), src, base));
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let dir = path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
 
-    // Module namespaces visible in THIS file: the last segment of each `use`
-    // path (`use helper` → "helper", `use math.trig` → "trig"). They let this
-    // file's code write qualified calls `helper.greet(…)` that `desugar_ns`
-    // rewrites to the bare `greet` the flat merge produces.
+    // Namespaces visible in THIS file: the last segment of each `use` path.
     let namespaces: HashSet<String> = ast
         .items
         .iter()
@@ -1088,40 +1168,43 @@ fn load_module(
         })
         .collect();
 
+    let mut items = Vec::new();
     for item in ast.items {
         match item {
-            // `use a.b.c` → `a/b/c.vl` relative to this file. `use a.{x, y}`
-            // loads the same file but exposes only the named defs (see `only`).
+            // `use a.b.c` → `a/b/c.vl` relative to this file. The namespace the
+            // child is imported under is the last path segment.
             Item::Use(u) => {
                 let rel = u.segments.join("/") + ".vl";
                 let sub = (!u.names.is_empty()).then_some(u.names.as_slice());
-                load_module(&dir.join(rel), false, sub, out, visited, modules)?;
+                let child_ns = u.segments.last().cloned();
+                collect_modules(&dir.join(rel), false, child_ns, sub, visited, loaded)?;
             }
             Item::Stmt(_) if !is_root => {} // imported modules give defs, not main
             // A selective import keeps only its named defs; everything else
             // (root, plain `use`) keeps all of them.
             other if only.is_some_and(|names| !def_is_named(&other, names)) => {}
-            mut other => {
-                desugar_ns(&mut other, &namespaces);
-                other.offset_spans(base);
-                out.push(other);
-            }
+            other => items.push(other),
         }
     }
+    loaded.push(LoadedModule {
+        path: path.to_path_buf(),
+        src,
+        ns,
+        items,
+        namespaces,
+    });
     Ok(())
 }
 
-/// Rewrite qualified module access `ns.name` → `name` for each imported module
-/// namespace `ns`. Flat merge already exposes an imported def under its bare
-/// name, so this is pure sugar: it lets a call site document a function's origin
-/// (`helper.greet(x)`) instead of a bare `greet(x)`, without changing how names
-/// resolve.
+/// Rewrite qualified module access `ns.name` for each namespace `ns` visible in
+/// this module. If `ns.name` names an isolated (collision-renamed) definition it
+/// resolves to the qualified function `ns.name`; otherwise the name is unique
+/// and flat-merged, so it resolves to the bare `name`. Either way the call site
+/// may document a function's origin (`helper.greet(x)`).
 ///
 /// shortcut: single-level names only (`a.b.c` is not a namespace path), and a
 /// local variable named like an imported module is shadowed by the namespace.
-/// Collision isolation (two modules each defining `greet`) is unchanged — still
-/// a flat-merge duplicate-definition error, not yet separate namespaces.
-fn desugar_ns(item: &mut Item, namespaces: &HashSet<String>) {
+fn desugar_ns(item: &mut Item, namespaces: &HashSet<String>, isolated: &HashSet<String>) {
     if namespaces.is_empty() {
         return;
     }
@@ -1129,7 +1212,13 @@ fn desugar_ns(item: &mut Item, namespaces: &HashSet<String>) {
         let replacement = match &*e {
             vela_ast::Expr::Field { base, name, span } => match base.as_ref() {
                 vela_ast::Expr::Ident(id, _) if namespaces.contains(id) => {
-                    Some(vela_ast::Expr::Ident(name.clone(), *span))
+                    let qualified = format!("{id}.{name}");
+                    let resolved = if isolated.contains(&qualified) {
+                        qualified
+                    } else {
+                        name.clone()
+                    };
+                    Some(vela_ast::Expr::Ident(resolved, *span))
                 }
                 _ => None,
             },
@@ -1139,6 +1228,196 @@ fn desugar_ns(item: &mut Item, namespaces: &HashSet<String>) {
             *e = r;
         }
     });
+}
+
+/// Rewrite a module's own bare references to its collision-renamed functions:
+/// a bare `Ident(n)` with `n ∈ renamed` becomes `Ident("ns.n")`, so a sibling
+/// call inside the module still finds its (now qualified) definition. A local
+/// binding (param, `let`, `for`, closure param, match binding) that shadows `n`
+/// is respected — its reference is left bare. Honors the compiler's resolution
+/// order (locals before functions).
+fn rewrite_self_refs(item: &mut Item, renamed: &HashSet<String>, ns: &str) {
+    if renamed.is_empty() {
+        return;
+    }
+    let mut r = SelfRef {
+        renamed,
+        ns,
+        scopes: vec![HashSet::new()],
+    };
+    r.item(item);
+}
+
+struct SelfRef<'a> {
+    renamed: &'a HashSet<String>,
+    ns: &'a str,
+    scopes: Vec<HashSet<String>>,
+}
+
+impl SelfRef<'_> {
+    fn shadowed(&self, n: &str) -> bool {
+        self.scopes.iter().any(|s| s.contains(n))
+    }
+    fn bind(&mut self, n: &str) {
+        self.scopes.last_mut().unwrap().insert(n.to_string());
+    }
+    fn item(&mut self, it: &mut Item) {
+        match it {
+            Item::Fn(f) => {
+                self.scopes
+                    .push(f.params.iter().map(|p| p.name.clone()).collect());
+                for p in &mut f.params {
+                    if let Some(d) = &mut p.default {
+                        self.expr(d);
+                    }
+                }
+                self.block(&mut f.body);
+                self.scopes.pop();
+            }
+            Item::Stmt(s) => self.stmt(s), // root statements
+            Item::Struct(_) | Item::Enum(_) | Item::Use(_) => {}
+        }
+    }
+    fn block(&mut self, b: &mut vela_ast::Block) {
+        self.scopes.push(HashSet::new());
+        for s in &mut b.stmts {
+            self.stmt(s);
+        }
+        if let Some(t) = &mut b.tail {
+            self.expr(t);
+        }
+        self.scopes.pop();
+    }
+    fn stmt(&mut self, s: &mut Stmt) {
+        use vela_ast::Stmt::*;
+        match s {
+            Let { name, value, .. } => {
+                self.expr(value); // value is in scope BEFORE the binding
+                self.bind(name);
+            }
+            Return { value, .. } => {
+                if let Some(v) = value {
+                    self.expr(v);
+                }
+            }
+            While { cond, body, .. } => {
+                self.expr(cond);
+                self.block(body);
+            }
+            For {
+                var, iter, body, ..
+            } => {
+                self.expr(iter);
+                self.scopes.push(HashSet::from([var.clone()]));
+                self.block(body);
+                self.scopes.pop();
+            }
+            Expr(e) => self.expr(e),
+        }
+    }
+    fn expr(&mut self, e: &mut vela_ast::Expr) {
+        use vela_ast::Expr::*;
+        // A bare reference to a renamed sibling, not shadowed by a local → qualify.
+        if let Ident(n, span) = e {
+            if self.renamed.contains(n) && !self.shadowed(n) {
+                *e = Ident(format!("{}.{}", self.ns, n), *span);
+                return;
+            }
+        }
+        match e {
+            Int(..) | Float(..) | Str(..) | Bool(..) | Char(..) | Ident(..) => {}
+            Unary { expr, .. } | Field { base: expr, .. } | Try { expr, .. } => self.expr(expr),
+            Binary { lhs, rhs, .. } => {
+                self.expr(lhs);
+                self.expr(rhs);
+            }
+            Call { callee, args, .. } => {
+                self.expr(callee);
+                for a in args {
+                    self.expr(&mut a.value);
+                }
+            }
+            Index { base, index, .. } => {
+                self.expr(base);
+                self.expr(index);
+            }
+            Assign { target, value, .. } => {
+                self.expr(target);
+                self.expr(value);
+            }
+            Closure { params, body, .. } => {
+                self.scopes
+                    .push(params.iter().map(|p| p.name.clone()).collect());
+                for p in &mut *params {
+                    if let Some(d) = &mut p.default {
+                        self.expr(d);
+                    }
+                }
+                self.expr(body);
+                self.scopes.pop();
+            }
+            If {
+                cond, then, els, ..
+            } => {
+                self.expr(cond);
+                self.block(then);
+                if let Some(e) = els {
+                    self.expr(e);
+                }
+            }
+            Match {
+                scrutinee, arms, ..
+            } => {
+                self.expr(scrutinee);
+                for a in arms {
+                    self.scopes.push(pattern_binds(&a.pat));
+                    if let Some(g) = &mut a.guard {
+                        self.expr(g);
+                    }
+                    self.expr(&mut a.body);
+                    self.scopes.pop();
+                }
+            }
+            Block(b) => self.block(b),
+            List { items, .. } | Tuple { items, .. } => {
+                for it in items {
+                    self.expr(it);
+                }
+            }
+            Map { entries, .. } => {
+                for (k, v) in entries {
+                    self.expr(k);
+                    self.expr(v);
+                }
+            }
+            StructLit { fields, .. } => {
+                for (_, v) in fields {
+                    self.expr(v);
+                }
+            }
+        }
+    }
+}
+
+/// Names a match pattern binds into its arm (guard + body).
+fn pattern_binds(p: &vela_ast::Pattern) -> HashSet<String> {
+    use vela_ast::Pattern::*;
+    let mut out = HashSet::new();
+    fn go(p: &vela_ast::Pattern, out: &mut HashSet<String>) {
+        match p {
+            Bind(n, _) => {
+                out.insert(n.clone());
+            }
+            vela_ast::Pattern::Variant { bindings, .. } => {
+                for b in bindings {
+                    go(b, out);
+                }
+            }
+            Wildcard(_) | Int(..) | Str(..) | Bool(..) => {}
+        }
+    }
+    go(p, &mut out);
+    out
 }
 
 /// Whether a top-level definition's name is in a selective-import list. Items

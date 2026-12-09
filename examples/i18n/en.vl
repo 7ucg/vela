@@ -1,0 +1,2 @@
+// English greetings — note this defines `greet`, same name as i18n/de.vl.
+pub fn greet(name) { join(["hello", name], " ") }

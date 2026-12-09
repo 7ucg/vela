@@ -1,0 +1,11 @@
+// Collision isolation: two imported modules both define `greet`. Under the old
+// flat merge that was a duplicate-definition error; now each is isolated to its
+// namespace, so `en.greet` and `de.greet` resolve to their own module's version
+// and coexist. (A name defined by only one module stays bare, as before.)
+use i18n.en
+use i18n.de
+
+fn main() {
+  print(en.greet("vela"))
+  print(de.greet("vela"))
+}

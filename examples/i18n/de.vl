@@ -1,0 +1,2 @@
+// German greetings — also defines `greet`; the two coexist via namespaces.
+pub fn greet(name) { join(["hallo", name], " ") }

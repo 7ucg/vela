@@ -483,6 +483,14 @@ fn modules_qualified_access() {
     );
 }
 
+/// Collision isolation: two imported modules both define `greet`. Each is
+/// isolated to its namespace, so `en.greet` and `de.greet` coexist and resolve
+/// to their own module's definition (previously a duplicate-definition error).
+#[test]
+fn modules_collision_isolated_by_namespace() {
+    assert_eq!(run("modules_collision.vl"), "hello vela\nhallo vela\n");
+}
+
 /// A sibling def not listed in `use a.{x}` stays unbound — referencing it is a
 /// clean compile error, not a panic. Built in a throwaway dir so it neither
 /// touches `examples/` nor trips the `every_example_parses` guard.
@@ -511,6 +519,52 @@ fn modules_select_hides_unlisted() {
     assert!(
         stderr.contains("undefined name `hidden`"),
         "expected clean undefined-name error, got: {stderr}"
+    );
+}
+
+/// Collision isolation respects internal sibling calls and local shadowing.
+/// Two modules both define `label` and `make`; `make` calls its own `label`
+/// internally (must stay within its module), and one `make` has a local `label`
+/// that must shadow the function. Built in a throwaway dir.
+#[test]
+fn modules_collision_internal_refs_and_shadowing() {
+    let dir = std::env::temp_dir().join(format!("vela_collide_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // a: make() calls sibling label() → should print "A-x"
+    std::fs::write(
+        dir.join("a.vl"),
+        "pub fn label() { \"A\" }\npub fn make() { join([label(), \"x\"], \"-\") }\n",
+    )
+    .unwrap();
+    // b: make() has a LOCAL `label` shadowing the fn (used as a value), plus
+    // other() which calls the unshadowed fn → "local" and "B".
+    std::fs::write(
+        dir.join("b.vl"),
+        "pub fn label() { \"B\" }\npub fn make() { let label = \"local\"  label }\npub fn other() { label() }\n",
+    )
+    .unwrap();
+    let main = dir.join("main.vl");
+    std::fs::write(
+        &main,
+        "use a\nuse b\n\nfn main() {\n  print(a.make())\n  print(b.make())\n  print(b.other())\n}\n",
+    )
+    .unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_vela"))
+        .args(["run", main.to_str().unwrap()])
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(
+        out.status.success(),
+        "collision program should run: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        // a.make → sibling label() = "A" → "A-x";
+        // b.make → local `label` shadows the fn → "local";
+        // b.other → unshadowed label() → "B"
+        "A-x\nlocal\nB\n"
     );
 }
 
