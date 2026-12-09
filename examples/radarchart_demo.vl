@@ -1,0 +1,23 @@
+// A radar-chart demo: a skills profile across six axes. Built on radarchart.vl +
+// uitheme.vl.
+//   vela build --target web examples/radarchart_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use radarchart
+
+fn main() {
+  set_theme(dark_theme())
+
+  let labels = ["Speed", "Power", "Range", "Defense", "Skill", "Stamina"]
+  let values = [8, 6, 9, 5, 7, 8]
+
+  let scene = {
+    "type": "col", "pad": 32, "gap": 16, "color": color_token("bg"), "w": 440, "h": 480,
+    "main": "center", "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Player profile", "w": 360, "h": 30, "align": "center" },
+      radar_chart(labels, values, 10, hex_color("#5a7cff"), 360)
+    ]
+  }
+  scene
+}

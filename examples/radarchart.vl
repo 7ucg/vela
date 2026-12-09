@@ -1,0 +1,93 @@
+// radarchart.vl — a radar / spider chart, in pure Vela. N axes radiate from the
+// centre at evenly spaced angles (placed with cos/sin); faint spokes and an outer
+// boundary form the grid, and the data values form a closed polygon of rotated
+// segments (atan2 + sqrt). Axis labels sit just beyond each spoke. Pure render.
+
+use uitheme
+
+// One segment between two points, as a thin rotated box.
+fn radar_seg(x0, y0, x1, y1, thick, col) {
+  let dx = x1 - x0
+  let dy = y1 - y0
+  let seglen = sqrt(dx * dx + dy * dy)
+  let a = atan2(dy, dx)
+  { "type": "row", "w": seglen, "h": thick, "radius": thick / 2.0, "color": col,
+    "offset": [(x0 + x1) / 2.0 - seglen / 2.0, (y0 + y1) / 2.0 - thick / 2.0], "rotation": a }
+}
+
+// A radar chart `w`x`w`. `values` (0..`maxval`) are plotted on `labels` axes; the
+// polygon is stroked in `col` ([r,g,b,a]).
+fn radar_chart(labels, values, maxval, col, w) {
+  let n = len(values)
+  let c = to_float(w) / 2.0
+  let r = c - 48.0
+  let mv = to_float(maxval)
+  let start = 0.0 - pi() / 2.0
+  let twopi = 2.0 * pi()
+
+  // unit directions + axis-end and data vertices
+  let ux = []
+  let uy = []
+  let ax = []
+  let ay = []
+  let vx = []
+  let vy = []
+  let i = 0
+  while i < n {
+    let th = start + to_float(i) * twopi / to_float(n)
+    let cx = cos(th)
+    let cy = sin(th)
+    push(ux, cx)
+    push(uy, cy)
+    push(ax, c + cx * r)
+    push(ay, c + cy * r)
+    let frac = to_float(values[i]) / mv
+    push(vx, c + cx * r * frac)
+    push(vy, c + cy * r * frac)
+    i = i + 1
+  }
+
+  let kids = []
+  let grid = hex_color(token("line"))
+
+  // spokes: centre → each axis end
+  let s = 0
+  while s < n {
+    push(kids, radar_seg(c, c, ax[s], ay[s], 1.0, grid))
+    s = s + 1
+  }
+  // outer boundary polygon
+  let b = 0
+  while b < n {
+    let nb = if b + 1 == n { 0 } else { b + 1 }
+    push(kids, radar_seg(ax[b], ay[b], ax[nb], ay[nb], 1.0, grid))
+    b = b + 1
+  }
+  // data polygon
+  let d = 0
+  while d < n {
+    let nd = if d + 1 == n { 0 } else { d + 1 }
+    push(kids, radar_seg(vx[d], vy[d], vx[nd], vy[nd], 3.0, col))
+    d = d + 1
+  }
+  // data vertex dots
+  let p = 0
+  while p < n {
+    push(kids, { "type": "row", "w": 8.0, "h": 8.0, "radius": 4.0, "color": col,
+      "offset": [vx[p] - 4.0, vy[p] - 4.0] })
+    p = p + 1
+  }
+  // axis labels, centred just beyond each spoke end
+  let lw = 84.0
+  let m = 0
+  while m < n {
+    let lx = c + ux[m] * (r + 20.0)
+    let ly = c + uy[m] * (r + 20.0)
+    push(kids, { "type": "row", "offset": [lx - lw / 2.0, ly - 9.0],
+      "children": [ { "type": "text", "color": hex_color("#aab3d6"), "content": labels[m],
+        "w": lw, "h": 18, "align": "center" } ] })
+    m = m + 1
+  }
+
+  { "type": "stack", "w": w, "h": w, "children": kids }
+}
