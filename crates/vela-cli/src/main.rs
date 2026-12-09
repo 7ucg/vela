@@ -1258,9 +1258,6 @@ fn diagnostics_json(src: &str) -> String {
     format!("[{}]", items.join(","))
 }
 
-/// Byte offset for a 0-based LSP (line, character) position.
-/// shortcut: counts chars, not UTF-16 units — correct for ASCII/BMP source;
-/// upgrade if astral-plane chars in source need exact editor columns.
 /// Byte offset of an LSP range endpoint (`"start"`/`"end"`) within `doc`, via
 /// `offset_at`. Missing fields default to line 0, character 0.
 fn lsp_range_offset(doc: &str, range: &serde_json::Value, key: &str) -> usize {
@@ -1296,15 +1293,18 @@ fn offset_at(src: &str, line: usize, character: usize) -> usize {
             return src.len();
         }
     }
-    // Advance `character` chars within the line (clamp at newline / end).
-    let mut byte = line_start;
-    for (col, (i, c)) in src[line_start..].char_indices().enumerate() {
-        if col == character || c == '\n' {
+    // Advance `character` UTF-16 code units within the line (LSP positions are
+    // UTF-16, not chars), clamping at the newline / end of source. An astral
+    // char counts as two units; a position landing inside a surrogate pair
+    // resolves to that char's start byte.
+    let mut utf16 = 0usize;
+    for (i, c) in src[line_start..].char_indices() {
+        if c == '\n' || utf16 >= character {
             return line_start + i;
         }
-        byte = line_start + i + c.len_utf8();
+        utf16 += c.len_utf16();
     }
-    byte
+    src.len()
 }
 
 /// Hover for a position: the signature of the top-level item under the cursor
@@ -1586,10 +1586,24 @@ fn lsp() -> ExitCode {
     }
 }
 
-/// LSP-style 0-based (line, character) for a byte offset (reuses `locate`).
+/// LSP-style 0-based (line, UTF-16 character) for a byte offset. The character
+/// column counts UTF-16 code units from the line start (LSP convention), so an
+/// astral char on the line before `byte` advances it by two, not one.
 fn lsp_pos(src: &str, byte: usize) -> (usize, usize) {
-    let (line, col, _) = locate(src, byte);
-    (line - 1, col - 1)
+    let byte = byte.min(src.len());
+    let mut line = 0usize;
+    let mut line_start = 0usize;
+    for (i, c) in src.char_indices() {
+        if i >= byte {
+            break;
+        }
+        if c == '\n' {
+            line += 1;
+            line_start = i + 1;
+        }
+    }
+    let col16: usize = src[line_start..byte].chars().map(char::len_utf16).sum();
+    (line, col16)
 }
 
 /// Minimal JSON string escaping (no serde dependency in the CLI).
@@ -1726,6 +1740,30 @@ mod tests {
     #[test]
     fn missing_name_is_an_error() {
         assert!(parse_manifest("version = \"0.1.0\"\n").is_err());
+    }
+
+    #[test]
+    fn lsp_positions_count_utf16_code_units() {
+        // "x😀y": 'x' (1 UTF-16 unit, 1 byte), '😀' U+1F600 (2 units, 4 bytes),
+        // 'y' (1 unit, 1 byte). LSP characters are UTF-16 units, so the astral
+        // char must advance the column by two.
+        let s = "x😀y";
+        assert_eq!(offset_at(s, 0, 0), 0); // before x
+        assert_eq!(offset_at(s, 0, 1), 1); // after x, before the emoji
+        assert_eq!(offset_at(s, 0, 3), 5); // after the emoji (two units), before y
+        assert_eq!(offset_at(s, 0, 4), 6); // after y
+        assert_eq!(offset_at(s, 0, 9), s.len()); // past the end clamps
+
+        // byte → (line, UTF-16 column) is the exact inverse at char boundaries.
+        assert_eq!(lsp_pos(s, 0), (0, 0));
+        assert_eq!(lsp_pos(s, 1), (0, 1));
+        assert_eq!(lsp_pos(s, 5), (0, 3)); // y sits at UTF-16 column 3, not 2
+        assert_eq!(lsp_pos(s, 6), (0, 4));
+
+        // across a newline: the emoji on line 1 still counts as two units.
+        let m = "a\n😀b";
+        assert_eq!(lsp_pos(m, 6), (1, 2)); // b is at line 1, UTF-16 col 2
+        assert_eq!(offset_at(m, 1, 2), 6); // round-trips back to b's byte
     }
 
     #[test]
