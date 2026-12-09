@@ -231,6 +231,16 @@ fn async_tasks() {
     );
 }
 
+/// Non-blocking sleep: overlapping sleeps wake in deadline order (b/c/a), not
+/// spawn order (a/b/c) — proves `sleep_ms` yields to the scheduler.
+#[test]
+fn async_sleep() {
+    assert_eq!(
+        run("async_sleep.vl"),
+        "b woke after 10\nc woke after 20\na woke after 30\nall done\n"
+    );
+}
+
 /// Deep recursion runs on the VM's explicit frame stack (no Rust-stack limit).
 #[test]
 fn deep_recursion() {

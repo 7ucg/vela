@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use vela_bytecode::{Const, Op, Program};
 
@@ -318,9 +319,43 @@ impl Vm {
         }
     }
 
-    /// The scheduler loop: run ready tasks until the ready queue drains.
+    /// The scheduler loop: run ready tasks until the ready queue drains. When it
+    /// drains but tasks are parked in `sleep_ms`, the scheduler sleeps the thread
+    /// once until the nearest wake deadline and re-queues the due tasks — so N
+    /// concurrent sleepers cost ~max(delays), not the sum (a cooperative timer
+    /// reactor, single real sleep for the whole set).
     fn drive(&self, tasks: &mut Vec<Task>, ready: &mut VecDeque<usize>) -> R<()> {
-        while let Some(tid) = ready.pop_front() {
+        loop {
+            let tid = match ready.pop_front() {
+                Some(tid) => tid,
+                None => {
+                    // nothing ready: advance to the earliest sleeper, or stop
+                    let next = tasks
+                        .iter()
+                        .filter_map(|t| match t.status {
+                            Status::Sleeping(d) => Some(d),
+                            _ => None,
+                        })
+                        .min();
+                    match next {
+                        None => break, // no ready tasks, no sleepers → done
+                        Some(deadline) => {
+                            let now = Instant::now();
+                            if deadline > now {
+                                std::thread::sleep(deadline - now);
+                            }
+                            let now = Instant::now();
+                            for (i, t) in tasks.iter_mut().enumerate() {
+                                if matches!(t.status, Status::Sleeping(d) if d <= now) {
+                                    t.status = Status::Ready;
+                                    ready.push_back(i);
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                }
+            };
             if matches!(tasks[tid].status, Status::Done(_)) {
                 continue;
             }
@@ -354,6 +389,11 @@ impl Vm {
                 Step::Suspended(on) => {
                     tasks[tid].frames = frames;
                     tasks[tid].status = Status::Waiting(on);
+                }
+                Step::Sleep(ms) => {
+                    tasks[tid].frames = frames;
+                    tasks[tid].status =
+                        Status::Sleeping(Instant::now() + Duration::from_millis(ms));
                 }
             }
         }
@@ -606,6 +646,20 @@ impl Vm {
                                     _ => return Ok(Step::Suspended(handle)),
                                 },
                             }
+                        }
+                        // Non-blocking sleep: park this task and let the scheduler
+                        // run others, then wake it after `ms`. Intercepted here
+                        // (not via the `sleep_ms` native, which cannot yield) so N
+                        // concurrent sleeps overlap. Unlike `wait`, this does not
+                        // retry — push Unit and step past the call before parking.
+                        "sleep_ms" => {
+                            let ms = match frames[fi].stack.pop() {
+                                Some(Value::Int(n)) if n >= 0 => n as u64,
+                                _ => return Err("sleep_ms expects a non-negative Int".into()),
+                            };
+                            frames[fi].stack.push(Value::Unit);
+                            frames[fi].ip += 1;
+                            return Ok(Step::Sleep(ms));
                         }
                         // --- Velora reactive core (VM builtins) ---
                         "signal" => {
@@ -980,7 +1034,8 @@ struct Task {
 
 enum Status {
     Ready,
-    Waiting(usize), // blocked in `join`, waiting for task N to finish
+    Waiting(usize),    // blocked in `join`, waiting for task N to finish
+    Sleeping(Instant), // parked in `sleep_ms`, ready again at this instant
     Done(Value),
 }
 
@@ -988,6 +1043,7 @@ enum Status {
 enum Step {
     Done(Value),
     Suspended(usize), // blocked on `join` of task N
+    Sleep(u64),       // parked in `sleep_ms` for this many milliseconds
 }
 
 fn const_str(c: &Const) -> R<String> {
@@ -1298,6 +1354,29 @@ mod tests {
                 "fn main() {\n  let a = spawn(|| 21 * 2)\n  let b = spawn(|| wait(a) + 1)\n  wait(b)\n}"
             ),
             Value::Int(43)
+        );
+    }
+
+    #[test]
+    fn concurrent_sleeps_wake_in_deadline_order_not_spawn_order() {
+        // sleep_ms is a non-blocking VM builtin: parking a task lets the others
+        // run, and the scheduler's timer re-queues them in deadline order. Three
+        // tasks sleep 6/2/4 ms and append their delay digit to a shared signal
+        // accumulator (signal/read/write are VM intrinsics, available on a bare
+        // Vm). Overlapping sleeps wake in deadline order → 2, then 4, then 6 →
+        // 246; a blocking sleep would run them in spawn order → 624. The result
+        // discriminates the two.
+        let src = "fn main() {\n  \
+            let log = signal(0)\n  \
+            let a = spawn(|| { sleep_ms(6)  write(log, read(log) * 10 + 6) })\n  \
+            let b = spawn(|| { sleep_ms(2)  write(log, read(log) * 10 + 2) })\n  \
+            let c = spawn(|| { sleep_ms(4)  write(log, read(log) * 10 + 4) })\n  \
+            wait(a)  wait(b)  wait(c)\n  \
+            read(log)\n}";
+        assert_eq!(
+            run_src(src),
+            Value::Int(246),
+            "sleepers should wake in deadline order (concurrent), not spawn order"
         );
     }
 

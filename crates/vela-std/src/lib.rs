@@ -829,7 +829,10 @@ fn native_now_millis(_args: &[Value]) -> Result<Value, String> {
     Ok(Value::Int(ms))
 }
 
-/// `sleep_ms(n)` → block the current thread for n milliseconds; returns Unit.
+/// `sleep_ms(n)` → park for n milliseconds; returns Unit. The VM intercepts this
+/// name as a cooperative builtin (it yields the task to the scheduler so other
+/// tasks run while it waits), so this native body is only a blocking fallback for
+/// a context without the scheduler. Kept registered so the name resolves.
 #[cfg(not(target_arch = "wasm32"))]
 fn native_sleep_ms(args: &[Value]) -> Result<Value, String> {
     match args.first() {

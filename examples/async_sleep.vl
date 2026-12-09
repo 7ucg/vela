@@ -1,0 +1,17 @@
+// Non-blocking sleep: `sleep_ms` parks a task and lets the others run, so three
+// tasks that sleep 30/10/20 ms overlap and wake in deadline order (not spawn
+// order) after ~30 ms total, not 60. A blocking sleep would wake them a, b, c.
+fn worker(name, ms) {
+  sleep_ms(ms)
+  print(name, "woke after", ms)
+}
+
+fn main() {
+  let a = spawn(|| worker("a", 30))
+  let b = spawn(|| worker("b", 10))
+  let c = spawn(|| worker("c", 20))
+  wait(a)
+  wait(b)
+  wait(c)
+  print("all done")
+}
