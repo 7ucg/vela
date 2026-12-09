@@ -671,3 +671,12 @@ fn sdk_remember_recall_thread_implicit_context() {
          inline kept\nrecalled kept\n"
     );
 }
+
+#[test]
+fn sdk_theme_context_restyles_without_threading() {
+    assert_eq!(
+        run("themed_context.vl"),
+        "dark surface 28 30 42\ndark accent 154 160 255\n\
+         light surface 232 235 246\nlight accent 58 92 255\n"
+    );
+}

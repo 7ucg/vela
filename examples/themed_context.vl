@@ -1,0 +1,53 @@
+// themed_context.vl — theme propagation WITHOUT threading `t` (M5 SDK).
+//
+// Sibling themed.vl passes the theme Map into every builder. Here the theme
+// lives in implicit context (remember/recall, now universal natives), so the
+// component builders take no theme argument — they read tokens from the active
+// theme directly. Switching themes is one remember() call; the whole tree
+// restyles with no re-threading. This is the "theme context the tree reads
+// implicitly" that uitheme.vl sketches, proven end-to-end: context → widget
+// tree → `layout` draw commands with the right colors.
+
+fn dark()  { { "surface": "#1c1e2a", "accent": "#9aa0ff", "pad": 8, "radius": 6 } }
+fn light() { { "surface": "#e8ebf6", "accent": "#3a5cff", "pad": 8, "radius": 6 } }
+
+// Active theme (defaults to dark until set); token readers read from it.
+fn theme()        { recall("theme", dark()) }
+fn use_theme(t)   { remember("theme", t) }
+fn token(name)    { theme()[name] }
+fn color(name)    { hex_color(theme()[name]) }
+
+// Builders take NO theme argument — they pull tokens from context.
+fn card(label) {
+  {
+    "type": "col", "pad": token("pad"), "radius": token("radius"),
+    "color": color("surface"),
+    "children": [{ "type": "text", "content": label, "w": 100, "h": 16 }]
+  }
+}
+
+fn button(label) {
+  {
+    "type": "row", "pad": token("pad"), "radius": token("radius"),
+    "color": color("accent"),
+    "children": [{ "type": "text", "content": label, "w": 60, "h": 14 }]
+  }
+}
+
+// Build the UI and report the surface/accent fills the draw commands carry.
+fn report(tag) {
+  let ui = { "type": "col", "gap": token("pad"), "children": [card("Title"), button("OK")] }
+  let cmds = layout(ui)
+  let cs = cmds[0]["color"]
+  let bs = cmds[2]["color"]
+  print(tag, "surface", cs[0], cs[1], cs[2])
+  print(tag, "accent", bs[0], bs[1], bs[2])
+}
+
+fn main() {
+  // Default context (dark) — no theme installed, builders still work.
+  report("dark")
+  // One remember() restyles the identical tree.
+  use_theme(light())
+  report("light")
+}
