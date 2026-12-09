@@ -1,6 +1,7 @@
 //! Vela AST — syntax-tree types and source spans (v0.1 subset, ADR 0004).
 
 mod fmt;
+mod shift;
 pub use fmt::{format_program, format_signature};
 
 /// A byte range into the source, for span-accurate diagnostics.

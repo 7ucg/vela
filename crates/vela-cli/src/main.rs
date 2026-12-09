@@ -966,7 +966,7 @@ fn compile_file(path: &str, extra_natives: &[&str]) -> Result<vela_bytecode::Pro
     // become `main`. A visited-set dedupes shared imports and breaks cycles.
     let mut items = Vec::new();
     let mut visited = HashSet::new();
-    let mut modules: Vec<(PathBuf, String)> = Vec::new();
+    let mut modules: Vec<Module> = Vec::new();
     load_module(
         Path::new(path),
         true,
@@ -978,28 +978,44 @@ fn compile_file(path: &str, extra_natives: &[&str]) -> Result<vela_bytecode::Pro
 
     let ast = vela_ast::Program { items };
 
-    // Static checks (arity of user-fn calls, …) before codegen. Spans are byte
-    // offsets into their own module's source; after merging we can't locate
-    // them unambiguously across files, so report against the root (same
-    // shortcut as compile errors below).
+    // Static checks (arity of user-fn calls, …) before codegen. Each merged
+    // item's spans were shifted to global offsets into the concatenated module
+    // sources (see `load_module`), so `locate` maps an error back to the exact
+    // file + line it came from, not just the root.
     if let Err(type_errs) = vela_types::check(&ast) {
-        let (root_path, root_src) = &modules[0];
-        let root = root_path.display().to_string();
         for e in &type_errs {
-            diagnostic(&root, root_src, e.span, &e.msg);
+            let (path, src, span) = locate_module(&modules, e.span);
+            diagnostic(&path, src, span, &e.msg);
         }
         return Err(ExitCode::FAILURE);
     }
 
     vela_compiler::compile_with_natives(&ast, extra_natives).map_err(|e| {
-        // shortcut: after merging, spans are byte offsets into their own source
-        // file, so a compile-error span can't be located unambiguously across
-        // files — report it against the root file. upgrade: carry a file id per
-        // span once modules grow up.
-        let (root_path, root_src) = &modules[0];
-        diagnostic(&root_path.display().to_string(), root_src, e.span, &e.msg);
+        let (path, src, span) = locate_module(&modules, e.span);
+        diagnostic(&path, src, span, &e.msg);
         ExitCode::FAILURE
     })
+}
+
+/// A loaded module: its path, source, and base offset in the concatenated
+/// multi-file source (every span in its merged items is shifted by this base).
+type Module = (PathBuf, String, u32);
+
+/// Map a global span back to the module that owns it and the span's offset
+/// within that module's own source. Picks the last module whose base does not
+/// exceed the span start, so a span sitting on a module boundary resolves to the
+/// module it actually belongs to.
+fn locate_module(modules: &[Module], span: Span) -> (String, &str, Span) {
+    let (path, src, base) = modules
+        .iter()
+        .rev()
+        .find(|(_, _, b)| *b <= span.start)
+        .unwrap_or(&modules[0]);
+    let local = Span::new(
+        span.start.saturating_sub(*base),
+        span.end.saturating_sub(*base),
+    );
+    (path.display().to_string(), src, local)
 }
 
 /// Load one module and, recursively, everything it `use`s. Imported modules
@@ -1017,7 +1033,7 @@ fn load_module(
     only: Option<&[String]>,
     out: &mut Vec<Item>,
     visited: &mut HashSet<PathBuf>,
-    modules: &mut Vec<(PathBuf, String)>,
+    modules: &mut Vec<Module>,
 ) -> Result<(), ExitCode> {
     let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     if !visited.insert(canon) {
@@ -1040,7 +1056,13 @@ fn load_module(
             return Err(ExitCode::FAILURE);
         }
     };
-    modules.push((path.to_path_buf(), src));
+    // This module's base offset in the concatenated multi-file source is the
+    // total byte length of every module loaded before it. Its merged items'
+    // spans are shifted by `base` so a later diagnostic can be attributed to the
+    // right file (see `locate`). Parse errors above are reported before the
+    // shift, against this file's own source directly, so they need no mapping.
+    let base: u32 = modules.iter().map(|(_, s, _)| s.len() as u32).sum();
+    modules.push((path.to_path_buf(), src, base));
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
 
     for item in ast.items {
@@ -1056,7 +1078,10 @@ fn load_module(
             // A selective import keeps only its named defs; everything else
             // (root, plain `use`) keeps all of them.
             other if only.is_some_and(|names| !def_is_named(&other, names)) => {}
-            other => out.push(other),
+            mut other => {
+                other.offset_spans(base);
+                out.push(other);
+            }
         }
     }
     Ok(())
