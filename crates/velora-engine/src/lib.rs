@@ -309,6 +309,16 @@ fn line_px(s: &str, font_px: f32) -> f32 {
     s.chars().count() as f32 * font_px * TEXT_ADVANCE
 }
 
+/// Pixel width that `content` needs at `font_px`: the widest line (splitting on
+/// `\n`), using the same monospace metric the renderer draws with (so a box
+/// sized to this fits the text exactly). Empty content is width 0.
+pub fn text_width(content: &str, font_px: f32) -> f32 {
+    content
+        .split('\n')
+        .map(|l| line_px(l, font_px))
+        .fold(0.0, f32::max)
+}
+
 /// Greedily word-wrap `content` into lines no wider than `max_w` at `font_px`.
 /// Honors existing `\n` and hard-breaks a word longer than a line. Lines are
 /// kept strictly within `max_w` (the backends clip to that box), so a line

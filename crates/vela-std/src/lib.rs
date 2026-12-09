@@ -73,6 +73,7 @@ pub fn register_pure(vm: &mut Vm) {
     vm.register("first", Box::new(native_first));
     vm.register("last", Box::new(native_last));
     vm.register("layout", Box::new(native_layout));
+    vm.register("text_width", Box::new(native_text_width));
     vm.register("hit_test", Box::new(native_hit_test));
     vm.register("pointer_events", Box::new(native_pointer_events));
     vm.register("pointer_route", Box::new(native_pointer_route));
@@ -176,6 +177,7 @@ pub const NATIVE_NAMES: &[&str] = &[
     "first",
     "last",
     "layout",
+    "text_width",
     "hit_test",
     "pointer_events",
     "pointer_route",
@@ -976,6 +978,22 @@ fn http_get_impl(url: &str) -> Result<String, String> {
 // --- velora: lay out a scene description into draw commands ---
 // A scene node is a Map: {"type":"text","content":Str,"w":Int,"h":Int} or
 // {"type":"row"|"col","gap":Int,"pad":Int,"color":[r,g,b,a],"children":[...]}.
+
+/// `text_width(content, size)` → the pixel width `content` needs at font pixel
+/// size `size`, the widest line (split on `\n`), using the same monospace metric
+/// the renderer draws with. Lets UI code size a label/button to its text instead
+/// of hand-measuring.
+fn native_text_width(args: &[Value]) -> Result<Value, String> {
+    let s = as_str(args.first(), "text_width")?;
+    let size = match args.get(1) {
+        Some(Value::Float(x)) => *x,
+        Some(Value::Int(n)) => *n as f64,
+        _ => return Err("text_width(content, size): size must be a number".into()),
+    };
+    Ok(Value::Float(
+        velora_engine::text_width(&s, size as f32) as f64
+    ))
+}
 
 /// `layout(scene)` → a List of draw-command Maps (`fill`/`text`).
 fn native_layout(args: &[Value]) -> Result<Value, String> {

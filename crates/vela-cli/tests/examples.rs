@@ -483,6 +483,14 @@ fn modules_qualified_access() {
     );
 }
 
+/// `text_width` measures text in the renderer's monospace metric: one line,
+/// the widest of a multi-line string, and a label sized to text + padding.
+/// Exactly-representable results (to_int'd) so no f32→f64 float drift shows.
+#[test]
+fn text_measure() {
+    assert_eq!(run("text_measure.vl"), "48\n30\n83\n");
+}
+
 /// Collision isolation: two imported modules both define `greet`. Each is
 /// isolated to its namespace, so `en.greet` and `de.greet` coexist and resolve
 /// to their own module's definition (previously a duplicate-definition error).

@@ -1,0 +1,16 @@
+// text_width(content, size): the pixel width text needs at a given font size,
+// using the same monospace metric the renderer draws with — so a box sized to
+// it fits the text exactly. Lets the UI toolkit auto-size labels/buttons
+// instead of hand-counting glyph widths. (Multi-line takes the widest line.)
+fn main() {
+  // one line: 5 glyphs * 16px * 0.6 advance = 48
+  print(to_str(to_int(text_width("hello", 16))))
+  // widest line of a two-line string: "there" = 5 * 10 * 0.6 = 30
+  print(to_str(to_int(text_width("hi\nthere", 10))))
+
+  // size a button box to its label + horizontal padding
+  let pad = 8
+  let label = "Click me"
+  let w = to_int(text_width(label, 14)) + pad * 2
+  print(to_str(w))
+}
