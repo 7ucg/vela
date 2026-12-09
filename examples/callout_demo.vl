@@ -9,13 +9,13 @@ fn main() {
 
   let w = 440
   let scene = {
-    "type": "col", "pad": 40, "gap": 16, "color": color_token("bg"), "w": 540, "h": 460,
+    "type": "col", "pad": 40, "gap": 16, "color": color_token("bg"), "w": 540, "h": 660,
     "children": [
       { "type": "text", "color": color_token("text"), "content": "Callouts", "w": 400, "h": 40 },
-      callout("info", "Heads up", "A new Vela version is out.", w),
-      callout("success", "Saved", "Changes written to disk.", w),
-      callout("warning", "Low space", "Only 2% disk remaining.", w),
-      callout("error", "Build failed", "Type error on line 12.", w)
+      callout("info", "Heads up", "A new Vela version is out — update to get engine-side word wrap and the newest widgets.", w),
+      callout("success", "Saved", "Your changes were written to disk and the build is green.", w),
+      callout("warning", "Low space", "Only 2% disk remaining; free some room before the next build.", w),
+      callout("error", "Build failed", "Type error on line 12 — expected a number but found a string.", w)
     ]
   }
   scene

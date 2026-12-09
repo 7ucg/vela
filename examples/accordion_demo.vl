@@ -11,9 +11,9 @@ fn main() {
 
   let titles = ["What is Vela?", "Is it free?", "Does it run on web?"]
   let bodies = [
-    "A small language + renderer.",
-    "Yes — open and free to use.",
-    "Yes — wasm + canvas build."
+    "Vela is a small, data-oriented language with its own Velora renderer — scenes are plain maps the engine lays out and paints.",
+    "Yes — Vela is open and free to use, and the whole widget library here is written in pure Vela.",
+    "Yes — it compiles to wasm and renders on a canvas, so the same scene runs unchanged in the browser."
   ]
   accordion_route("faq", titles)
 

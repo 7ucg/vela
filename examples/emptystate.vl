@@ -18,7 +18,7 @@ fn empty_state(id, glyph, title, sub, action, w) {
         "children": [ { "type": "text", "color": color_token("text"), "content": glyph, "w": 40, "h": 40 } ] },
       // text boxes span the inner width and read centre-ish under the glyph/button
       { "type": "text", "color": color_token("text"), "content": title, "w": w - 64, "h": 30 },
-      { "type": "text", "color": hex_color(token("line")), "content": sub, "w": w - 64, "h": 22 },
+      { "type": "text", "color": hex_color(token("line")), "content": sub, "w": w - 64, "h": 22, "wrap": true },
       button(id, action, 180, 44)
     ] }
 }

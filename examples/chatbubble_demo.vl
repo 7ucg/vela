@@ -14,7 +14,7 @@ fn main() {
     "children": [
       { "type": "text", "color": color_token("text"), "content": "Messages", "w": 400, "h": 36 },
       chat_bubble("Hey, is the build green?", "09:41", false, mw),
-      chat_bubble("Yep — all 52 tests pass.", "09:42", true, mw),
+      chat_bubble("Yep — all 52 tests pass, and the new text wrapping works across every widget now.", "09:42", true, mw),
       chat_bubble("Nice. Ship it?", "09:42", false, mw),
       chat_bubble("Already merged 🚀", "09:43", true, mw)
     ]

@@ -19,7 +19,7 @@ fn notif_item(initials, tint, title, body, time, unread, w) {
       { "type": "col", "flex": 1, "gap": 4,
         "children": [
           { "type": "text", "color": color_token("text"), "content": title, "w": w - 140, "h": 20 },
-          { "type": "text", "color": hex_color(token("line")), "content": body, "w": w - 140, "h": 18 }
+          { "type": "text", "color": hex_color(token("line")), "content": body, "w": w - 140, "h": 18, "wrap": true }
         ] },
       { "type": "col", "gap": 8, "cross": "end",
         "children": [

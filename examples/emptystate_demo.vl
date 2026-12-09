@@ -13,7 +13,7 @@ fn main() {
   let n = recall("n", 0)
 
   let body = if n == 0 {
-    empty_state("add", "📭", "No messages yet", "Start a new conversation.", "New message", 400)
+    empty_state("add", "📭", "No messages yet", "Start a new conversation and it will show up right here in your inbox.", "New message", 400)
   } else {
     { "type": "col", "w": 400, "pad": 32, "gap": 10, "main": "center", "cross": "center",
       "children": [

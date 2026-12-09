@@ -13,7 +13,7 @@ fn chat_bubble(text, time, mine, maxw) {
   let tc = if mine { "#dfe6ff" } else { token("line") }
   let bubble = { "type": "col", "w": bw, "pad": 12, "gap": 4, "radius": 14, "color": hex_color(bg),
     "children": [
-      { "type": "text", "color": hex_color(fg), "content": text, "w": bw - 24, "h": 20 },
+      { "type": "text", "color": hex_color(fg), "content": text, "w": bw - 24, "h": 20, "wrap": true },
       { "type": "text", "color": hex_color(tc), "content": time, "w": bw - 24, "h": 14 }
     ] }
   { "type": "row", "main": if mine { "end" } else { "start" }, "children": [ bubble ] }

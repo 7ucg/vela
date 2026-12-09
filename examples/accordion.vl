@@ -43,7 +43,7 @@ fn accordion(id, titles, bodies, w) {
     ]
     if is_open {
       push(kids, { "type": "col", "w": w, "pad": 16, "color": hex_color(token("surface_lo")),
-        "children": [ { "type": "text", "color": color_token("text"), "content": bodies[i], "w": w - 32, "h": 22 } ] })
+        "children": [ { "type": "text", "color": color_token("text"), "content": bodies[i], "w": w - 32, "h": 22, "wrap": true } ] })
     }
     push(panels, { "type": "col", "w": w, "radius": 10, "clip": true, "border": [1, 255, 255, 255, 22], "children": kids })
     i = i + 1
