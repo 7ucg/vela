@@ -547,7 +547,8 @@ fn sdk_router_navigates() {
     assert_eq!(
         run("router.vl"),
         "Home view\nAbout view\nredirect: login\n404: missing\nUser 42\n404: ghost/7\n\
-         at settings\nback to about\nview: About view\n"
+         at settings\nback to about\nview: About view\n\
+         Home view\nProfile view\nTheme view\n404: no missing\n"
     );
 }
 

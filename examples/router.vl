@@ -69,6 +69,38 @@ fn back(hist) {
   }
 }
 
+// --- nested routes: a tree whose node is a leaf view (Str) or a subtree (Map) ---
+
+fn nested_routes() {
+  {
+    "home": "Home view",
+    "settings": { "profile": "Profile view", "theme": "Theme view" }
+  }
+}
+
+// Descend a slash-path through the tree. `type_of` tells a subtree (descend)
+// from a leaf (return it when the path ends there, else 404).
+fn descend(node, parts, i) {
+  if i >= len(parts) {
+    "404: incomplete path"
+  } else {
+    match get(node, parts[i]) {
+      Some(next) => if type_of(next) == "map" {
+        descend(next, parts, i + 1)
+      } else if i + 1 == len(parts) {
+        next
+      } else {
+        "404: " + parts[i] + " is a leaf"
+      },
+      None => "404: no " + parts[i],
+    }
+  }
+}
+
+fn nav_nested(tree, path) {
+  descend(tree, split(path, "/"), 0)
+}
+
 fn main() {
   let rs = routes()
   let gs = guards()
@@ -87,4 +119,11 @@ fn main() {
   let hist = back(hist)
   print("back to " + current(hist))
   print("view: " + navigate(rs, gs, current(hist)))
+
+  // nested routes: descend a slash-path through a route tree
+  let tree = nested_routes()
+  print(nav_nested(tree, "home"))
+  print(nav_nested(tree, "settings/profile"))
+  print(nav_nested(tree, "settings/theme"))
+  print(nav_nested(tree, "settings/missing"))
 }
