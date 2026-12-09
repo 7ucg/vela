@@ -889,6 +889,7 @@ pub const RULES: &[&str] = &[
     "constant-condition",
     "empty-block",
     "shadowed-let",
+    "unreachable-match-arm",
 ];
 
 /// A one-line description of a lint rule slug, for `vela lint --explain <rule>`.
@@ -903,6 +904,7 @@ pub fn explain(rule: &str) -> Option<&'static str> {
         "constant-condition" => "an `if` condition that is a literal `true` or `false`",
         "empty-block" => "an empty `if`/`else`/`while`/`for` body",
         "shadowed-let" => "a `let` that hides a name from an enclosing scope or a parameter",
+        "unreachable-match-arm" => "a match arm following an unguarded catch-all `_` arm",
         _ => return None,
     })
 }
@@ -928,6 +930,7 @@ pub struct Lint {
 ///   * **self-comparison** — `x == x` / `x < x` etc. (a constant result).
 ///   * **constant-condition** — `if true` / `if false` (a constant branch).
 ///   * **empty-block** — an empty `if`/`else`/`while`/`for` body (does nothing).
+///   * **unreachable-match-arm** — an arm after an unguarded catch-all `_` arm.
 pub fn lints(program: &Program) -> Vec<Lint> {
     let mut sc = Scan::default();
     for item in &program.items {
@@ -1296,7 +1299,22 @@ fn scan_expr(e: &Expr, sc: &mut Scan) {
             scrutinee, arms, ..
         } => {
             scan_expr(scrutinee, sc);
+            // An unguarded `_` or bare-binding arm matches everything, so any arm
+            // after it can never run.
+            let mut caught_all = false;
             for arm in arms {
+                if caught_all {
+                    sc.dead.push(Lint {
+                        span: arm.span,
+                        rule: "unreachable-match-arm",
+                        msg: "match arm after a catch-all `_` arm can never run".to_string(),
+                    });
+                }
+                if arm.guard.is_none()
+                    && matches!(arm.pat, Pattern::Wildcard(_) | Pattern::Bind(_, _))
+                {
+                    caught_all = true;
+                }
                 if let Some(g) = &arm.guard {
                     scan_expr(g, sc);
                 }
@@ -1664,6 +1682,31 @@ mod tests {
             );
         }
         assert!(explain("no-such-rule").is_none());
+    }
+
+    #[test]
+    fn lints_unreachable_match_arm_after_catch_all() {
+        // an arm after an unguarded `_` can never run
+        let p = parse("fn f(e) {\n  match e {\n    _ => 0,\n    1 => 1,\n  }\n}");
+        assert!(
+            lints(&p).iter().any(|l| l.rule == "unreachable-match-arm"),
+            "an arm after `_` should be flagged, got: {:?}",
+            lints(&p)
+        );
+        // `_` as the last arm is fine — nothing after it
+        let ok = parse("fn f(e) {\n  match e {\n    1 => 1,\n    _ => 0,\n  }\n}");
+        assert!(
+            !ok.items.is_empty() && !lints(&ok).iter().any(|l| l.rule == "unreachable-match-arm"),
+            "a trailing `_` must not be flagged"
+        );
+        // a *guarded* catch-all doesn't match unconditionally, so a later arm is reachable
+        let guarded = parse("fn f(e) {\n  match e {\n    x if x == 1 => 1,\n    _ => 0,\n  }\n}");
+        assert!(
+            !lints(&guarded)
+                .iter()
+                .any(|l| l.rule == "unreachable-match-arm"),
+            "a guarded binding arm is not a catch-all"
+        );
     }
 
     #[test]
