@@ -1,37 +1,59 @@
-// barchart.vl — a small vertical bar chart, in pure Vela. Draws one accent bar
-// per value, each scaled to the largest value, with a label row beneath. Pure
-// render — no state, no routing. For a numeric readout pass a highlighted index.
+// barchart.vl — a vertical bar chart with gridlines and y-axis labels, in pure
+// Vela. Horizontal gridlines with value labels on the left; each value is a
+// rounded column anchored at the baseline. Pure render — no state.
 
 use uitheme
 
-fn bc_max(values) {
-  let m = 1
-  let i = 0
-  while i < len(values) {
-    if values[i] > m { m = values[i] }
-    i = i + 1
-  }
-  m
-}
+// A bar chart of `values` in a `w`x`h` box, columns filled with `col` ([r,g,b,a]).
+// `rows` horizontal gridlines label the value axis; the axis starts at zero.
+fn bar_chart(values, w, h, col, rows) {
+  let n = len(values)
+  let gutter = 42          // left space for y labels
+  let base = 16            // bottom space
+  let toppad = 10.0        // headroom above the tallest bar
+  let pw = to_float(w - gutter)
+  let ph = to_float(h - base) - toppad
+  let gx = to_float(gutter)
 
-// A chart `h` tall with bars `bw` wide. `hi` is the index drawn in a brighter
-// tint (pass 0-1 for none). Bars sit on a shared baseline; labels go below.
-fn bar_chart(values, labels, bw, h, hi) {
-  let m = bc_max(values)
-  let cols = []
-  let i = 0
-  while i < len(values) {
-    let fh = to_int(to_float(h) * to_float(values[i]) / to_float(m))
-    let tint = if i == hi { token("accent") } else { token("surface_hi") }
-    push(cols, {
-      "type": "col", "gap": 8, "cross": "center",
-      "children": [
-        { "type": "col", "w": bw, "h": h, "main": "end",
-          "children": [ { "type": "row", "w": bw, "h": fh, "radius": 6, "color": hex_color(tint) } ] },
-        { "type": "text", "color": color_token("text"), "content": labels[i], "w": bw, "h": 18 }
-      ]
-    })
+  // upper bound (axis tops out at the max value)
+  let hi = values[0]
+  let i = 1
+  while i < n {
+    if values[i] > hi { hi = values[i] }
     i = i + 1
   }
-  { "type": "row", "gap": 14, "cross": "end", "children": cols }
+  let hif = to_float(hi)
+  let spanf = if hif <= 0.0 { 1.0 } else { hif }
+
+  let kids = []
+
+  // gridlines + y-axis labels (top = hi, bottom = 0)
+  let r = 0
+  while r <= rows {
+    let t = to_float(r) / to_float(rows)
+    let y = toppad + ph * t
+    let val = hif - hif * t
+    push(kids, { "type": "row", "w": w - gutter, "h": 1, "color": hex_color(token("line")),
+      "offset": [gx, y] })
+    push(kids, { "type": "row", "offset": [0.0, y - 8.0],
+      "children": [ { "type": "text", "color": hex_color("#8a93b2"), "content": to_str(round(val)),
+        "w": gutter - 8, "h": 16, "align": "end" } ] })
+    r = r + 1
+  }
+
+  // bars: one rounded column per value, anchored at the baseline
+  let slot = pw / to_float(n)
+  let pad = slot * 0.22
+  let barw = slot - pad * 2.0
+  let baseline = toppad + ph
+  let j = 0
+  while j < n {
+    let bh = to_float(values[j]) / spanf * ph
+    let bx = gx + to_float(j) * slot + pad
+    push(kids, { "type": "row", "w": barw, "h": bh, "radius": 5.0, "color": col,
+      "offset": [bx, baseline - bh] })
+    j = j + 1
+  }
+
+  { "type": "stack", "w": w, "h": h, "children": kids }
 }
