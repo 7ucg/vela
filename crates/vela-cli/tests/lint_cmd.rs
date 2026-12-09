@@ -236,3 +236,76 @@ fn lint_reads_velalint_config() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Per-rule severity: `.velalint` can set a rule to `error` (fails + prints
+/// `error[rule]`), `--warn <rule>` downgrades it back to a warning, and an
+/// `--allow <rule>` flag turns it off entirely.
+#[test]
+fn lint_per_rule_severity() {
+    let dir = std::env::temp_dir().join(format!("vela-lint-sev-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let vl = dir.join("m.vl");
+    std::fs::write(
+        &vl,
+        "fn main() {\n  let x = 1\n  let x = x\n  print(x)\n}\n",
+    )
+    .unwrap();
+    let v = vl.to_str().unwrap();
+
+    // `error self-binding` in config → an error, non-zero exit, `error[...]` label
+    std::fs::write(dir.join(".velalint"), "error self-binding\n").unwrap();
+    let out = vela(&["lint", v]);
+    assert!(!out.status.success(), "error severity should fail");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("error[self-binding]:"),
+        "expected an error label, got:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // `--warn` downgrades the configured error back to a warning (exit 0)
+    let warned = vela(&["lint", "--warn", "self-binding", v]);
+    assert!(
+        warned.status.success(),
+        "--warn should downgrade to a warning"
+    );
+    assert!(String::from_utf8_lossy(&warned.stderr).contains("warning[self-binding]:"));
+
+    // `--allow` turns it off even when config set it to error
+    assert!(vela(&["lint", "--allow", "self-binding", v])
+        .status
+        .success());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The config is walked up from the file: a repo-root `.velalint` applies in a
+/// subdirectory, and a nearer `.velalint` overrides it.
+#[test]
+fn lint_config_walks_up_and_nearer_wins() {
+    let root = std::env::temp_dir().join(format!("vela-lint-walk-{}", std::process::id()));
+    let sub = root.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let vl = sub.join("m.vl");
+    std::fs::write(
+        &vl,
+        "fn main() {\n  let x = 1\n  let x = x\n  print(x)\n}\n",
+    )
+    .unwrap();
+    let v = vl.to_str().unwrap();
+
+    // root config makes self-binding an error — it reaches the file in sub/
+    std::fs::write(root.join(".velalint"), "error self-binding\n").unwrap();
+    assert!(
+        !vela(&["lint", v]).status.success(),
+        "a root .velalint should apply in a subdirectory"
+    );
+
+    // a nearer config in sub/ downgrades it to a warning (nearer wins → exit 0)
+    std::fs::write(sub.join(".velalint"), "warn self-binding\n").unwrap();
+    assert!(
+        vela(&["lint", v]).status.success(),
+        "a nearer .velalint should override the farther one"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}

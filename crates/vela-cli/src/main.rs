@@ -1,6 +1,6 @@
 //! The `vela` CLI. Subcommands land as their milestones do (prompt 01..).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -22,9 +22,11 @@ COMMANDS:
     watch <file.vl>  run, then re-run on every change to the file
     fmt <path...>    format .vl files/dirs (stdout; `-w` rewrites, `--check` gate)
     lint <file.vl>   report style/quality lints (prints `warning[rule]:`)
-                     (`--deny` fails on any; `--deny-rule <rule>` fails on that
-                      rule only; `--allow <rule>` suppresses a rule; a nearby
-                      `.velalint` adds allow/deny lines; `--list-rules` lists
+                     (per-rule severity: `--allow`/`--warn`/`--error <rule>` set
+                      off/warn/error; `--deny-rule <rule>` = `--error`; `--deny`
+                      makes every rule an error; a `.velalint` walked up from the
+                      file sets the same with `allow|warn|deny|error <rule>` lines
+                      (nearer wins), flags overriding it; `--list-rules` lists
                       them; `--explain <rule>` describes one; `--json` emits
                       LSP-style diagnostics for editors)
     tree <file.vl>   run a program whose `main` returns a scene Map, print its
@@ -237,27 +239,54 @@ fn fmt(args: &[String]) -> ExitCode {
     }
 }
 
-/// Read a `.velalint` next to `target` (lines `allow <rule>` / `deny <rule>`,
-/// `#` comments) into the allow / deny-rule sets. Missing file = no-op.
-fn read_lint_config(target: &str, allow: &mut HashSet<String>, deny_rules: &mut HashSet<String>) {
-    let dir = Path::new(target).parent().unwrap_or_else(|| Path::new("."));
-    let Ok(text) = std::fs::read_to_string(dir.join(".velalint")) else {
-        return;
-    };
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+/// A per-rule lint severity. `Off` suppresses the rule, `Warn` reports it (exit
+/// 0), `Error` reports it and fails the run (exit non-zero). The default for an
+/// unconfigured rule is `Warn`.
+#[derive(Clone, Copy, PartialEq)]
+enum Severity {
+    Off,
+    Warn,
+    Error,
+}
+
+/// Parse a `.velalint`/flag keyword into a severity. `allow`/`off` → Off,
+/// `warn` → Warn, `deny`/`error` → Error.
+fn parse_severity(kind: &str) -> Option<Severity> {
+    match kind {
+        "allow" | "off" => Some(Severity::Off),
+        "warn" => Some(Severity::Warn),
+        "deny" | "error" => Some(Severity::Error),
+        _ => None,
+    }
+}
+
+/// Merge every `.velalint` from `target`'s directory up to the filesystem root
+/// into `sev`, applied farthest-first so a nearer file (closer to the target)
+/// overrides a farther one — a repo-root `.velalint` sets project-wide severities
+/// that a subdirectory can refine. Each non-blank, non-`#` line is
+/// `allow|off|warn|deny|error <rule>`.
+fn read_lint_config(target: &str, sev: &mut HashMap<String, Severity>) {
+    let start = Path::new(target).parent().unwrap_or_else(|| Path::new("."));
+    let abs = std::fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
+    // ancestors() is nearest-first; reverse so the root applies first and nearer
+    // directories overwrite it.
+    let mut dirs: Vec<PathBuf> = abs.ancestors().map(|p| p.to_path_buf()).collect();
+    dirs.reverse();
+    for dir in dirs {
+        let Ok(text) = std::fs::read_to_string(dir.join(".velalint")) else {
             continue;
-        }
-        let mut it = line.split_whitespace();
-        match (it.next(), it.next()) {
-            (Some("allow"), Some(rule)) => {
-                allow.insert(rule.to_string());
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
             }
-            (Some("deny"), Some(rule)) => {
-                deny_rules.insert(rule.to_string());
+            let mut it = line.split_whitespace();
+            if let (Some(kind), Some(rule)) = (it.next(), it.next()) {
+                if let Some(s) = parse_severity(kind) {
+                    sev.insert(rule.to_string(), s);
+                }
             }
-            _ => {}
         }
     }
 }
@@ -295,44 +324,51 @@ fn lint(args: &[String]) -> ExitCode {
         eprintln!("vela: expected a file, e.g. `vela lint main.vl`");
         return ExitCode::FAILURE;
     };
-    // `--deny` makes every lint an error; `--deny-rule <rule>` makes only the
-    // named rule(s) errors. `--allow <rule>` suppresses a rule entirely. All
-    // rule flags repeat and accept the `=rule` form; names are the `rule` slugs.
+    // Per-rule severity (default Warn). `--deny` promotes every non-Off rule to
+    // Error (CI gate); `--deny-rule`/`--error <r>` → Error, `--warn <r>` → Warn,
+    // `--allow <r>` → Off. All repeat and accept the `=rule` form; a `.velalint`
+    // walked up from the file sets the same severities, with flags winning.
     let deny_all = args.iter().any(|a| a == "--deny");
     // `--json` emits machine-readable LSP-style diagnostics (for editors) to
     // stdout instead of the human caret output.
     let json = args.iter().any(|a| a == "--json");
-    let mut allow: HashSet<String> = HashSet::new();
-    let mut deny_rules: HashSet<String> = HashSet::new();
+    let mut sev: HashMap<String, Severity> = HashMap::new();
+    // Config first (ancestors), so command-line flags below override it.
+    read_lint_config(path, &mut sev);
+    let flag_sev = |flag: &str| -> Option<Severity> {
+        match flag {
+            "--allow" => Some(Severity::Off),
+            "--warn" => Some(Severity::Warn),
+            "--deny-rule" | "--error" => Some(Severity::Error),
+            _ => None,
+        }
+    };
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
-            "--allow" => {
-                if let Some(v) = args.get(i + 1) {
-                    allow.insert(v.clone());
-                }
-                i += 2;
+        let a = &args[i];
+        if let Some(s) = flag_sev(a) {
+            if let Some(v) = args.get(i + 1) {
+                sev.insert(v.clone(), s);
             }
-            "--deny-rule" => {
-                if let Some(v) = args.get(i + 1) {
-                    deny_rules.insert(v.clone());
-                }
-                i += 2;
-            }
-            a => {
-                if let Some(v) = a.strip_prefix("--allow=") {
-                    allow.insert(v.to_string());
-                } else if let Some(v) = a.strip_prefix("--deny-rule=") {
-                    deny_rules.insert(v.to_string());
-                }
-                i += 1;
+            i += 2;
+            continue;
+        }
+        if let Some((flag, rule)) = a.split_once('=') {
+            if let Some(s) = flag_sev(flag) {
+                sev.insert(rule.to_string(), s);
             }
         }
+        i += 1;
     }
-    // A `.velalint` next to the target file contributes `allow`/`deny` rules.
-    // `--allow` always wins because allowed lints are filtered out before the
-    // deny check runs.
-    read_lint_config(path, &mut allow, &mut deny_rules);
+    // Resolve a rule's effective severity: an explicit Off always wins (even
+    // under `--deny`), otherwise `--deny` forces Error.
+    let resolve = |rule: &str| -> Severity {
+        match sev.get(rule).copied().unwrap_or(Severity::Warn) {
+            Severity::Off => Severity::Off,
+            _ if deny_all => Severity::Error,
+            other => other,
+        }
+    };
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => {
@@ -357,27 +393,44 @@ fn lint(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let ls: Vec<_> = vela_types::lints(&ast)
+    // Each surviving lint carries its resolved severity; Off ones are dropped.
+    let ls: Vec<(vela_types::Lint, Severity)> = vela_types::lints(&ast)
         .into_iter()
-        .filter(|l| !allow.contains(l.rule))
+        .map(|l| {
+            let s = resolve(l.rule);
+            (l, s)
+        })
+        .filter(|(_, s)| *s != Severity::Off)
         .collect();
+    let any_error = ls.iter().any(|(_, s)| *s == Severity::Error);
     if json {
         let items: Vec<String> = ls
             .iter()
-            .map(|l| json_diag(&src, l.span, "warning", Some(l.rule), &l.msg))
+            .map(|(l, s)| {
+                let label = if *s == Severity::Error {
+                    "error"
+                } else {
+                    "warning"
+                };
+                json_diag(&src, l.span, label, Some(l.rule), &l.msg)
+            })
             .collect();
         println!("[{}]", items.join(","));
-        let fail = deny_all || ls.iter().any(|l| deny_rules.contains(l.rule));
-        return if fail {
+        return if any_error {
             ExitCode::FAILURE
         } else {
             ExitCode::SUCCESS
         };
     }
-    for l in &ls {
+    for (l, s) in &ls {
+        let label = if *s == Severity::Error {
+            "error"
+        } else {
+            "warning"
+        };
         let (line, col, text) = locate(&src, l.span.start as usize);
         eprintln!(
-            "{path}:{line}:{col}: warning[{}]: {}\n  {text}\n  {}^",
+            "{path}:{line}:{col}: {label}[{}]: {}\n  {text}\n  {}^",
             l.rule,
             l.msg,
             " ".repeat(col.saturating_sub(1))
@@ -388,8 +441,7 @@ fn lint(args: &[String]) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         eprintln!("{} lint(s) in {path}", ls.len());
-        let fail = deny_all || ls.iter().any(|l| deny_rules.contains(l.rule));
-        if fail {
+        if any_error {
             ExitCode::FAILURE
         } else {
             ExitCode::SUCCESS
@@ -607,7 +659,15 @@ fn locate_wasm() -> Option<PathBuf> {
 /// First positional (non-flag) arg after the subcommand, skipping `-flag value`
 /// pairs for the value-taking flags.
 fn positional_file(args: &[String]) -> Option<&String> {
-    let value_flags = ["-o", "--out", "--target", "--allow", "--deny-rule"];
+    let value_flags = [
+        "-o",
+        "--out",
+        "--target",
+        "--allow",
+        "--deny-rule",
+        "--warn",
+        "--error",
+    ];
     let mut i = 1; // skip the subcommand itself
     while i < args.len() {
         let a = &args[i];
