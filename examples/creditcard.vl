@@ -1,0 +1,37 @@
+// creditcard.vl — a payment card visual, in pure Vela. A rounded accent card with
+// a gold chip, a brand label, the (masked) number, and a card-holder / expiry
+// footer, laid out with flex spacers so the rows pin to top, middle and bottom.
+// Pure render — no state.
+
+use uitheme
+
+// A card `w` wide (height follows a ~1.6 aspect). `number` is the full display
+// string (mask it yourself), `brand` the network label.
+fn credit_card(number, holder, expiry, brand, w) {
+  let h = w * 100 / 160
+  { "type": "col", "w": w, "h": h, "pad": 24, "radius": 18, "color": color_token("accent"),
+    "children": [
+      { "type": "row", "cross": "center",
+        "children": [
+          { "type": "row", "w": 46, "h": 34, "radius": 6, "color": hex_color("#ffd54a") },
+          { "type": "row", "flex": 1, "h": 1 },
+          { "type": "text", "color": hex_color("#ffffff"), "content": brand, "w": 90, "h": 26 }
+        ] },
+      { "type": "row", "flex": 1, "h": 1 },
+      { "type": "text", "color": hex_color("#ffffff"), "content": number, "w": w - 40, "h": 24 },
+      { "type": "row", "flex": 1, "h": 1 },
+      { "type": "row", "cross": "end",
+        "children": [
+          { "type": "col", "flex": 1, "gap": 4,
+            "children": [
+              { "type": "text", "color": hex_color("#d2dcff"), "content": "CARD HOLDER", "w": 160, "h": 12 },
+              { "type": "text", "color": hex_color("#ffffff"), "content": holder, "w": w - 170, "h": 20 }
+            ] },
+          { "type": "col", "gap": 4, "cross": "end",
+            "children": [
+              { "type": "text", "color": hex_color("#d2dcff"), "content": "EXPIRES", "w": 70, "h": 12 },
+              { "type": "text", "color": hex_color("#ffffff"), "content": expiry, "w": 70, "h": 20 }
+            ] }
+        ] }
+    ] }
+}

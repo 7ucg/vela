@@ -1,0 +1,18 @@
+// A credit-card demo: a single payment card with a gold chip and masked number.
+// Built on creditcard.vl + uitheme.vl.
+//   vela build --target web examples/creditcard_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use creditcard
+
+fn main() {
+  set_theme(dark_theme())
+
+  let scene = {
+    "type": "col", "pad": 44, "color": color_token("bg"), "w": 480, "h": 340, "main": "center", "cross": "center",
+    "children": [
+      credit_card("4242 4242 4242 4242", "RAMI A. KHAROUB", "08/29", "VELA", 380)
+    ]
+  }
+  scene
+}
