@@ -299,10 +299,11 @@ fn line_px(s: &str, font_px: f32) -> f32 {
 }
 
 /// Greedily word-wrap `content` into lines no wider than `max_w` at `font_px`.
-/// Honors existing `\n`, hard-breaks a word longer than a line, and allows a
-/// half-glyph of slack so text that only just fits stays on one line.
+/// Honors existing `\n` and hard-breaks a word longer than a line. Lines are
+/// kept strictly within `max_w` (the backends clip to that box), so a line
+/// never spills its last glyph past the right edge.
 pub fn wrap_lines(content: &str, font_px: f32, max_w: f32) -> Vec<String> {
-    let budget = max_w + font_px * TEXT_ADVANCE * 0.5;
+    let budget = max_w;
     let mut out = Vec::new();
     for para in content.split('\n') {
         if line_px(para, font_px) <= budget {
@@ -1461,12 +1462,11 @@ mod tests {
             wrap_lines("a\nb", fp, 1000.0),
             vec!["a".to_string(), "b".to_string()]
         );
-        // a long sentence wraps into several lines, each within the width budget
-        let budget = 60.0 + fp * TEXT_ADVANCE * 0.5;
+        // a long sentence wraps into several lines, each strictly within max_w
         let ls = wrap_lines("one two three four five", fp, 60.0);
         assert!(ls.len() >= 2, "expected multiple lines, got {ls:?}");
         for l in &ls {
-            assert!(line_px(l, fp) <= budget + 0.01, "line too wide: {l:?}");
+            assert!(line_px(l, fp) <= 60.0 + 0.01, "line too wide: {l:?}");
         }
         // words are preserved (no characters dropped)
         assert_eq!(ls.join(" "), "one two three four five");
