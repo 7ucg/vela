@@ -729,6 +729,28 @@ pub mod types {
                 let b = type_expr(rhs, env, reassigned, errs);
                 match op {
                     BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+                        // A literal `0` divisor is always a runtime error (`x / 0`
+                        // and `x % 0`): Int/0 is "division by zero", and any other
+                        // left type makes the pairing a mismatch — every case
+                        // errors, so flagging it never rejects a valid program. We
+                        // only claim "division by zero" when the left side is an
+                        // Int or unknown (an Int `0` with a Float/Str left is the
+                        // mismatch the check below already reports).
+                        if matches!(op, BinOp::Div | BinOp::Mod)
+                            && matches!(rhs.as_ref(), Expr::Int(0, _))
+                            && (a == Ty::Int || a == Ty::Unknown)
+                        {
+                            let what = if *op == BinOp::Div {
+                                "division"
+                            } else {
+                                "modulo"
+                            };
+                            errs.push(TypeError {
+                                span: *span,
+                                msg: format!("integer {what} by zero"),
+                            });
+                            return Ty::Unknown;
+                        }
                         if a != Ty::Unknown && b != Ty::Unknown && !arith_ok(*op, a, b) {
                             errs.push(TypeError {
                                 span: *span,
@@ -1683,6 +1705,35 @@ mod tests {
                 .iter()
                 .any(|m| m.contains("`%` cannot combine Float and Float")),
             "Float %% should be flagged"
+        );
+    }
+
+    #[test]
+    fn flags_literal_division_or_modulo_by_zero() {
+        // a literal `0` divisor always errors at runtime
+        assert!(
+            type_errs("fn main() { let n = 5\n  n / 0 }")
+                .iter()
+                .any(|m| m.contains("integer division by zero")),
+            "x / 0 should be flagged"
+        );
+        assert!(
+            type_errs("fn main() { 5 % 0 }")
+                .iter()
+                .any(|m| m.contains("integer modulo by zero")),
+            "x % 0 should be flagged"
+        );
+        // a float divisor of 0.0 is valid (yields inf) — must NOT be flagged
+        assert_eq!(
+            type_errs("fn main() { let x = 1.0\n  x / 0.0 }"),
+            Vec::<String>::new(),
+            "float / 0.0 is inf, not an error"
+        );
+        // a zero held in a variable is not a literal `0` — not caught statically
+        assert_eq!(
+            type_errs("fn main() { let z = 0\n  5 / z }"),
+            Vec::<String>::new(),
+            "only a literal 0 divisor is flagged, not a variable"
         );
     }
 

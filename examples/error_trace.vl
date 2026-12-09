@@ -1,6 +1,9 @@
-// Deliberately fails: runtime errors carry a call-stack trace.
+// Deliberately fails: runtime errors carry a call-stack trace. The zero divisor
+// comes through a binding (not a literal `n / 0`) so the demo fails at runtime —
+// where the trace is built — rather than being caught by the static check.
 fn inner(n) {
-  n / 0
+  let zero = n - n
+  n / zero
 }
 
 fn outer() {
