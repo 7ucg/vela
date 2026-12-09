@@ -1,0 +1,40 @@
+// codeblock.vl — a code / terminal block, in pure Vela. A window-chrome title bar
+// with three traffic-light dots and a filename, over numbered monospace lines.
+// Pure render — no state. (Text is single-line; pre-split your source into lines.)
+
+use uitheme
+
+// A small round traffic-light dot of colour `c`.
+fn cb_dot(c) { { "type": "row", "w": 12, "h": 12, "radius": 6, "color": hex_color(c) } }
+
+// The window chrome: three dots and a right-aligned `title`, `w` wide.
+fn cb_titlebar(title, w) {
+  { "type": "row", "w": w, "h": 38, "pad": 14, "gap": 8, "cross": "center", "color": hex_color(token("field_hi")),
+    "children": [
+      cb_dot("#ff5f56"),
+      cb_dot("#ffbd2e"),
+      cb_dot("#27c93f"),
+      { "type": "row", "flex": 1, "h": 1 },
+      { "type": "text", "color": hex_color("#8a93b2"), "content": title, "w": 180, "h": 18 }
+    ] }
+}
+
+// A code block `w` wide: title bar + numbered `lines` (a list of strings).
+fn code_block(title, lines, w) {
+  let body = []
+  let i = 0
+  while i < len(lines) {
+    push(body, { "type": "row", "gap": 14, "cross": "center",
+      "children": [
+        { "type": "text", "color": hex_color("#4a5578"), "content": to_str(i + 1), "w": 22, "h": 20 },
+        { "type": "text", "color": hex_color("#d7def0"), "content": lines[i], "w": w - 76, "h": 20 }
+      ] })
+    i = i + 1
+  }
+  { "type": "col", "w": w, "radius": 12, "clip": true, "color": hex_color(token("field")),
+    "border": token("border"),
+    "children": [
+      cb_titlebar(title, w),
+      { "type": "col", "pad": 16, "gap": 6, "children": body }
+    ] }
+}

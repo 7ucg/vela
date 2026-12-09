@@ -1,0 +1,26 @@
+// A code-block demo: a small Vela snippet in a window-chrome card with line
+// numbers. Built on codeblock.vl + uitheme.vl.
+//   vela build --target web examples/codeblock_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use codeblock
+
+fn main() {
+  set_theme(dark_theme())
+
+  let lines = [
+    "fn greet(name) {",
+    "  join([\"Hi, \", name], \"\")",
+    "}",
+    "",
+    "print(greet(\"Vela\"))"
+  ]
+
+  let scene = {
+    "type": "col", "pad": 40, "color": color_token("bg"), "w": 520, "h": 360, "main": "center", "cross": "center",
+    "children": [
+      code_block("greet.vl", lines, 420)
+    ]
+  }
+  scene
+}
