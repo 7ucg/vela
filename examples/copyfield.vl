@@ -1,0 +1,35 @@
+// copyfield.vl — a read-only value with a copy button (the "copy this token / URL"
+// pattern), in pure Vela. The button flips to a green "Copied ✓" for a short
+// window after a press, then reverts. (Vela has no clipboard — this is the
+// visual feedback; the host wires the actual copy.)
+//
+// Built on widgets.vl: the button carries id `id` that ui_tick routes. The press
+// frame is stamped under "<id>.t" and the confirmation shows for ~72 frames.
+// Call per frame.
+
+use uitheme
+use widgets
+
+// A copy field `w` wide showing `value` with a trailing copy button, id `id`.
+fn copy_field(id, value, w) {
+  if clicked(id) { remember(join([id, ".t"], ""), frame()) }
+  let t0 = recall(join([id, ".t"], ""), 0 - 999)
+  let copied = t0 > 0 && frame() - t0 < 72
+
+  let btnbg = if copied { "#22c55e" } else {
+    if pressing(id) { token("surface_hi") } else {
+      if hovering(id) { token("field_hi") } else { token("surface_hi") }
+    }
+  }
+  let label = if copied { "Copied ✓" } else { "Copy" }
+
+  { "type": "row", "w": w, "h": 52, "pad": 8, "radius": 12, "cross": "center",
+    "color": color_token("field"), "border": token("border"),
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": value, "w": w - 172, "h": 22 },
+      { "type": "row", "flex": 1, "h": 1 },
+      { "type": "row", "id": id, "h": 36, "pad": 16, "radius": 9, "main": "center", "cross": "center",
+        "color": hex_color(btnbg),
+        "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": label, "w": 92, "h": 20 } ] }
+    ] }
+}

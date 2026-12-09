@@ -1,0 +1,22 @@
+// A copy-field demo: an API key with a copy button that confirms with a green
+// "Copied ✓" for a moment after each press. Built on copyfield.vl + widgets.vl +
+// uitheme.vl.
+//   vela build --target web examples/copyfield_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use copyfield
+
+fn main() {
+  set_theme(dark_theme())
+
+  let scene = {
+    "type": "col", "pad": 44, "gap": 22, "color": color_token("bg"), "w": 480, "h": 240,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "API key", "w": 400, "h": 32 },
+      copy_field("key", "vk_live_8f2a…c17d", 392)
+    ]
+  }
+  ui_tick(scene)
+  scene
+}
