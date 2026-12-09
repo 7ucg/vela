@@ -1,9 +1,0 @@
-# Rust build output (spikes and future crates)
-target/
-**/target/
-
-# spike render output
-spikes/**/quad.png
-
-# OS / editor
-.DS_Store
