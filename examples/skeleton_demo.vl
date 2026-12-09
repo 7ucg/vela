@@ -1,0 +1,21 @@
+// A skeleton demo: two loading placeholder cards whose bars shimmer between two
+// surface tones. Built on skeleton.vl + uitheme.vl. Reactive — re-renders each
+// frame as the shimmer sweeps.
+//   vela build --target web examples/skeleton_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use skeleton
+
+fn main() {
+  set_theme(dark_theme())
+
+  let scene = {
+    "type": "col", "pad": 36, "gap": 20, "color": color_token("bg"), "w": 460, "h": 520,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Loading…", "w": 400, "h": 36 },
+      skeleton_card(388),
+      skeleton_card(388)
+    ]
+  }
+  scene
+}

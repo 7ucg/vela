@@ -1,0 +1,57 @@
+// skeleton.vl — shimmer loading placeholders, in pure Vela. Rounded grey bars and
+// circles whose fill pulses between two surface tones on a travelling triangle
+// wave, each offset by phase so the shimmer sweeps down the card. Reactive via
+// frame() — stand one in for content that is still loading.
+
+use uitheme
+
+// Lerp surface_lo -> surface_hi by t (0..1), returned as an [r,g,b,255] colour.
+fn skel_mix(t) {
+  let a = hex_color(token("surface_lo"))
+  let b = hex_color(token("surface_hi"))
+  let r = a[0] + to_int(to_float(b[0] - a[0]) * t)
+  let g = a[1] + to_int(to_float(b[1] - a[1]) * t)
+  let c = a[2] + to_int(to_float(b[2] - a[2]) * t)
+  let out = [r, g, c, 255]
+  out
+}
+
+// A 0..1..0 triangle wave over a fixed period, shifted by `offset` frames so
+// stacked bars shimmer in sequence.
+fn skel_pulse(offset) {
+  let period = 48
+  let f = frame() + offset
+  let ph = f - (f / period) * period
+  let t = to_float(ph) / to_float(period)
+  if t < 0.5 { t * 2.0 } else { 2.0 - t * 2.0 }
+}
+
+// A pill-shaped placeholder bar `w`x`h`, shimmering with phase `offset`.
+fn skel_bar(w, h, offset) {
+  { "type": "row", "w": w, "h": h, "radius": h / 2, "color": skel_mix(skel_pulse(offset)) }
+}
+
+// A circular placeholder of diameter `d`, shimmering with phase `offset`.
+fn skel_circle(d, offset) {
+  { "type": "row", "w": d, "h": d, "radius": d / 2, "color": skel_mix(skel_pulse(offset)) }
+}
+
+// A whole placeholder card `w` wide: avatar + two header lines, then text rows.
+fn skeleton_card(w) {
+  { "type": "col", "w": w, "pad": 20, "gap": 16, "radius": 14, "color": color_token("surface"),
+    "border": token("border"),
+    "children": [
+      { "type": "row", "gap": 14, "cross": "center",
+        "children": [
+          skel_circle(48, 0),
+          { "type": "col", "flex": 1, "gap": 10,
+            "children": [
+              skel_bar(w / 2, 14, 6),
+              skel_bar(w / 3, 12, 12)
+            ] }
+        ] },
+      skel_bar(w - 40, 12, 18),
+      skel_bar(w - 40, 12, 24),
+      skel_bar((w - 40) * 2 / 3, 12, 30)
+    ] }
+}
