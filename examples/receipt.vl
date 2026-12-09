@@ -1,0 +1,39 @@
+// receipt.vl — an order summary / receipt card, in pure Vela. Line items with a
+// name and a right-aligned price, a divider, then subtotal / tax (muted) and an
+// accent total. Pure render — no state.
+
+use uitheme
+
+// One name/price row `w` wide. `muted` dims it (for subtotal / tax lines).
+fn receipt_line(name, price, muted, w) {
+  let c = if muted { "#aab3d6" } else { token("text") }
+  { "type": "row", "w": w, "cross": "center",
+    "children": [
+      { "type": "text", "color": hex_color(c), "content": name, "w": w - 110, "h": 20 },
+      { "type": "row", "flex": 1, "h": 1 },
+      { "type": "text", "color": hex_color(c), "content": price, "w": 86, "h": 20 }
+    ] }
+}
+
+// A receipt `w` wide. `title` heads it; `items` is a list of [name, price]; the
+// summary rows follow below a divider, with `total` in the accent colour.
+fn receipt(title, items, subtotal, tax, total, w) {
+  let iw = w - 40
+  let kids = [ { "type": "text", "color": color_token("text"), "content": title, "w": iw, "h": 28 } ]
+  let i = 0
+  while i < len(items) {
+    push(kids, receipt_line(items[i][0], items[i][1], false, iw))
+    i = i + 1
+  }
+  push(kids, { "type": "row", "w": iw, "h": 1, "color": hex_color(token("line")) })
+  push(kids, receipt_line("Subtotal", subtotal, true, iw))
+  push(kids, receipt_line("Tax", tax, true, iw))
+  push(kids, { "type": "row", "w": iw, "cross": "center",
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Total", "w": iw - 140, "h": 26 },
+      { "type": "row", "flex": 1, "h": 1 },
+      { "type": "text", "color": color_token("accent"), "content": total, "w": 124, "h": 26 }
+    ] })
+  { "type": "col", "w": w, "pad": 20, "gap": 14, "radius": 14, "color": color_token("surface"),
+    "border": token("border"), "children": kids }
+}

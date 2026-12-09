@@ -1,0 +1,24 @@
+// A receipt demo: a short order with three line items, subtotal, tax and total.
+// Built on receipt.vl + uitheme.vl.
+//   vela build --target web examples/receipt_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use uitheme
+use receipt
+
+fn main() {
+  set_theme(dark_theme())
+
+  let items = [
+    ["Vela Pro licence", "$79.00"],
+    ["Priority support", "$19.00"],
+    ["Extra seat", "$12.00"]
+  ]
+
+  let scene = {
+    "type": "col", "pad": 44, "color": color_token("bg"), "w": 460, "h": 420, "main": "center", "cross": "center",
+    "children": [
+      receipt("Order summary", items, "$110.00", "$8.80", "$118.80", 372)
+    ]
+  }
+  scene
+}
