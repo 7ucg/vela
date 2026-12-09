@@ -1075,6 +1075,19 @@ fn load_module(
     modules.push((path.to_path_buf(), src, base));
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
 
+    // Module namespaces visible in THIS file: the last segment of each `use`
+    // path (`use helper` → "helper", `use math.trig` → "trig"). They let this
+    // file's code write qualified calls `helper.greet(…)` that `desugar_ns`
+    // rewrites to the bare `greet` the flat merge produces.
+    let namespaces: HashSet<String> = ast
+        .items
+        .iter()
+        .filter_map(|it| match it {
+            Item::Use(u) => u.segments.last().cloned(),
+            _ => None,
+        })
+        .collect();
+
     for item in ast.items {
         match item {
             // `use a.b.c` → `a/b/c.vl` relative to this file. `use a.{x, y}`
@@ -1089,12 +1102,43 @@ fn load_module(
             // (root, plain `use`) keeps all of them.
             other if only.is_some_and(|names| !def_is_named(&other, names)) => {}
             mut other => {
+                desugar_ns(&mut other, &namespaces);
                 other.offset_spans(base);
                 out.push(other);
             }
         }
     }
     Ok(())
+}
+
+/// Rewrite qualified module access `ns.name` → `name` for each imported module
+/// namespace `ns`. Flat merge already exposes an imported def under its bare
+/// name, so this is pure sugar: it lets a call site document a function's origin
+/// (`helper.greet(x)`) instead of a bare `greet(x)`, without changing how names
+/// resolve.
+///
+/// shortcut: single-level names only (`a.b.c` is not a namespace path), and a
+/// local variable named like an imported module is shadowed by the namespace.
+/// Collision isolation (two modules each defining `greet`) is unchanged — still
+/// a flat-merge duplicate-definition error, not yet separate namespaces.
+fn desugar_ns(item: &mut Item, namespaces: &HashSet<String>) {
+    if namespaces.is_empty() {
+        return;
+    }
+    vela_ast::for_each_expr_mut(item, &mut |e| {
+        let replacement = match &*e {
+            vela_ast::Expr::Field { base, name, span } => match base.as_ref() {
+                vela_ast::Expr::Ident(id, _) if namespaces.contains(id) => {
+                    Some(vela_ast::Expr::Ident(name.clone(), *span))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(r) = replacement {
+            *e = r;
+        }
+    });
 }
 
 /// Whether a top-level definition's name is in a selective-import list. Items

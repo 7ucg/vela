@@ -473,6 +473,16 @@ fn modules_select() {
     assert_eq!(run("modules_select.vl"), "42\n");
 }
 
+/// Qualified module access `greet.greet(…)` / `trig.square(…)` desugars to the
+/// flat-merged bare definitions, and bare calls still resolve to the same ones.
+#[test]
+fn modules_qualified_access() {
+    assert_eq!(
+        run("modules_qualified.vl"),
+        "hello vela\n81\nhello bare\n16\n"
+    );
+}
+
 /// A sibling def not listed in `use a.{x}` stays unbound — referencing it is a
 /// clean compile error, not a panic. Built in a throwaway dir so it neither
 /// touches `examples/` nor trips the `every_example_parses` guard.

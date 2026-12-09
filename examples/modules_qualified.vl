@@ -1,0 +1,16 @@
+// Qualified module access: after `use helper`, a call can name the module it
+// comes from — `greet.greet(...)`, `trig.square(...)` — instead of the bare
+// name. The namespace is the last segment of the `use` path. This documents a
+// function's origin at the call site; it desugars to the same flat-merged
+// definition, so bare calls keep working too (see modules.vl).
+use greet
+use mathlib.trig
+
+fn main() {
+  // qualified form
+  print(greet.greet("vela"))
+  print(to_str(trig.square(9)))
+  // the bare form still resolves to the same functions
+  print(greet("bare"))
+  print(to_str(square(4)))
+}

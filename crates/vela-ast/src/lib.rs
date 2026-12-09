@@ -2,7 +2,9 @@
 
 mod fmt;
 mod shift;
+mod visit;
 pub use fmt::{format_program, format_signature};
+pub use visit::for_each_expr_mut;
 
 /// A byte range into the source, for span-accurate diagnostics.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
