@@ -1,0 +1,30 @@
+// A social-login demo: three "Continue with …" buttons; the last chosen provider
+// shows below. Built on sociallogin.vl + widgets.vl + uitheme.vl.
+//   vela build --target web examples/sociallogin_demo.vl -o dist && (cd dist && python3 -m http.server)
+
+use widgets
+use uitheme
+use sociallogin
+
+fn main() {
+  set_theme(dark_theme())
+
+  if clicked("sso.google") { remember("who", "Google") }
+  if clicked("sso.facebook") { remember("who", "Facebook") }
+  if clicked("sso.email") { remember("who", "email") }
+  let who = recall("who", "—")
+
+  let scene = {
+    "type": "col", "pad": 40, "gap": 14, "color": color_token("bg"), "w": 480, "h": 400,
+    "children": [
+      { "type": "text", "color": color_token("text"), "content": "Sign in", "w": 360, "h": 34 },
+      social_btn("sso.google", "G", "#ea4335", "Continue with Google", 400),
+      social_btn("sso.facebook", "f", "#1877f2", "Continue with Facebook", 400),
+      social_btn("sso.email", "@", token("accent"), "Continue with email", 400),
+      { "type": "text", "color": hex_color(token("accent")),
+        "content": join(["chosen: ", who], ""), "w": 360, "h": 24 }
+    ]
+  }
+  ui_tick(scene)
+  scene
+}

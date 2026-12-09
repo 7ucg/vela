@@ -1,0 +1,22 @@
+// sociallogin.vl — social sign-in buttons (Flutter's "Continue with …" pattern),
+// in pure Vela. A full-width button with a coloured brand badge and a label.
+//
+// Built on widgets.vl: each carries an "id" ui_tick routes; read clicked(id) in
+// the program. Call per frame.
+
+use uitheme
+use widgets
+
+// A sign-in button `w` wide, id `id`: a `glyph` badge in `gcolor` + `label`.
+fn social_btn(id, glyph, gcolor, label, w) {
+  let bg = if pressing(id) { token("field_hi") } else {
+    if hovering(id) { token("surface_hi") } else { token("surface") }
+  }
+  { "type": "row", "id": id, "w": w, "h": 54, "pad": 16, "gap": 14, "cross": "center", "radius": 12,
+    "color": hex_color(bg), "border": token("border"),
+    "children": [
+      { "type": "row", "w": 28, "h": 28, "radius": 7, "main": "center", "cross": "center", "color": hex_color(gcolor),
+        "children": [ { "type": "text", "color": hex_color("#ffffff"), "content": glyph, "w": 18, "h": 20 } ] },
+      { "type": "text", "color": color_token("text"), "content": label, "w": w - 92, "h": 22 }
+    ] }
+}
