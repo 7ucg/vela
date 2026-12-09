@@ -73,7 +73,8 @@ pub struct Style {
     /// Rotation of this box and its subtree, in radians, about the box's own
     /// centre. Applied after `offset`/`scale`, not affecting siblings' flow
     /// (`measure` ignores it). `0.0` = none. Emitted as a Push/PopTransform pair
-    /// the backend maps draws through; hit-testing uses the unrotated bounds.
+    /// the backend maps draws through; hit-testing undoes it on the query point
+    /// (inverse rotation about the same centre), so clicks follow the rotation.
     pub rotation: f32,
 }
 
@@ -806,6 +807,17 @@ fn hit(
     let (x, y) = (x + style.offset.0, y + style.offset.1);
     let s = if style.scale > 0.0 { style.scale } else { 1.0 };
     let size = sized(node);
+    // rotation is the outermost transform in `place()` (about the scaled box
+    // centre), so a rotated box's on-screen hit area is the rotated rect. Undo
+    // it on the query point — rotate by -θ about the same centre — before the
+    // axis-aligned bounds test and child recursion, which then run in the box's
+    // own unrotated space exactly as `place` laid them out.
+    let (px, py) = if style.rotation != 0.0 {
+        let (cx, cy) = (x + size.w * s / 2.0, y + size.h * s / 2.0);
+        affine_apply(rot_about(-style.rotation, cx, cy), px, py)
+    } else {
+        (px, py)
+    };
     if px < x || py < y || px >= x + size.w * s || py >= y + size.h * s {
         return None;
     }
@@ -2512,5 +2524,39 @@ mod tests {
             white,
             "nothing painted beyond the 4x4 image"
         );
+    }
+
+    #[test]
+    fn hit_test_follows_a_rotated_box() {
+        // A 100x100 root rotated 180° about its centre (50,50): that maps every
+        // point (x,y) -> (100-x, 100-y), swapping opposite corners. Its only
+        // child is a 20x20 box pinned at the local top-left (0,0)-(20,20), so on
+        // screen the child paints at the bottom-right (80,80)-(100,100).
+        let child = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(20.0),
+                h: Some(20.0),
+                ..Default::default()
+            },
+            vec![],
+        );
+        let root = Node::boxed(
+            Dir::Col,
+            Style {
+                w: Some(100.0),
+                h: Some(100.0),
+                rotation: std::f32::consts::PI, // 180°
+                ..Default::default()
+            },
+            vec![child],
+        );
+        // The rotated child's on-screen corner hits the child...
+        assert_eq!(hit_test(&root, 90.0, 90.0), Some(vec![0]));
+        // ...while the child's *unrotated* corner now lands inside the root only
+        // (the child has rotated away from it) — the old bug returned vec![0].
+        assert_eq!(hit_test(&root, 10.0, 10.0), Some(vec![]));
+        // A point outside the (rotation-invariant, centre-symmetric) root misses.
+        assert_eq!(hit_test(&root, 120.0, 50.0), None);
     }
 }
