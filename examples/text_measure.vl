@@ -13,4 +13,9 @@ fn main() {
   let label = "Click me"
   let w = to_int(text_width(label, 14)) + pad * 2
   print(to_str(w))
+
+  // wrap a longer label to a 60px box at size 10 (10 chars/line): two lines
+  let lines = text_wrap("the quick brown fox", 60, 10)
+  print(to_str(len(lines)))
+  print(join(lines, "|"))
 }

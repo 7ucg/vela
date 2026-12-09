@@ -486,9 +486,13 @@ fn modules_qualified_access() {
 /// `text_width` measures text in the renderer's monospace metric: one line,
 /// the widest of a multi-line string, and a label sized to text + padding.
 /// Exactly-representable results (to_int'd) so no f32→f64 float drift shows.
+/// `text_wrap` then greedily wraps a longer label into two lines at a 60px box.
 #[test]
 fn text_measure() {
-    assert_eq!(run("text_measure.vl"), "48\n30\n83\n");
+    assert_eq!(
+        run("text_measure.vl"),
+        "48\n30\n83\n2\nthe quick|brown fox\n"
+    );
 }
 
 /// Collision isolation: two imported modules both define `greet`. Each is

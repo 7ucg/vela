@@ -74,6 +74,7 @@ pub fn register_pure(vm: &mut Vm) {
     vm.register("last", Box::new(native_last));
     vm.register("layout", Box::new(native_layout));
     vm.register("text_width", Box::new(native_text_width));
+    vm.register("text_wrap", Box::new(native_text_wrap));
     vm.register("hit_test", Box::new(native_hit_test));
     vm.register("pointer_events", Box::new(native_pointer_events));
     vm.register("pointer_route", Box::new(native_pointer_route));
@@ -178,6 +179,7 @@ pub const NATIVE_NAMES: &[&str] = &[
     "last",
     "layout",
     "text_width",
+    "text_wrap",
     "hit_test",
     "pointer_events",
     "pointer_route",
@@ -993,6 +995,31 @@ fn native_text_width(args: &[Value]) -> Result<Value, String> {
     Ok(Value::Float(
         velora_engine::text_width(&s, size as f32) as f64
     ))
+}
+
+/// `text_wrap(content, max_width, size)` → the lines `content` wraps into to fit
+/// `max_width` pixels at font pixel size `size` (greedy word wrap, honoring
+/// existing `\n` and hard-breaking an over-wide word), using the same monospace
+/// metric the renderer draws with. A `List` of line `Str`s — the companion to
+/// `text_width` for laying out multi-line labels.
+fn native_text_wrap(args: &[Value]) -> Result<Value, String> {
+    let s = as_str(args.first(), "text_wrap")?;
+    let num = |v: Option<&Value>| -> Result<f32, String> {
+        match v {
+            Some(Value::Float(x)) => Ok(*x as f32),
+            Some(Value::Int(n)) => Ok(*n as f32),
+            _ => Err(
+                "text_wrap(content, max_width, size): max_width and size must be numbers".into(),
+            ),
+        }
+    };
+    let max_w = num(args.get(1))?;
+    let size = num(args.get(2))?;
+    let lines = velora_engine::wrap_lines(&s, size, max_w)
+        .into_iter()
+        .map(Value::str)
+        .collect();
+    Ok(Value::list(lines))
 }
 
 /// `layout(scene)` → a List of draw-command Maps (`fill`/`text`).

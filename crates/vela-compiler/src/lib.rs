@@ -91,6 +91,7 @@ pub const NATIVE_NAMES: &[&str] = &[
     "last",
     "layout",
     "text_width",
+    "text_wrap",
     "hit_test",
     "pointer_events",
     "pointer_route",
